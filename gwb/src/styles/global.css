@@ -1,0 +1,206 @@
+/* ============================================================
+   公文自动排版工具 — 国风雅韵全局样式
+   Refined Authority · Red & Gold · Warm Palette
+   ============================================================ */
+
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700;900&family=ZCOOL+QingKe+HuangYou&family=Noto+Sans+SC:wght@300;400;500;600;700;800&display=swap');
+
+/* ----- CSS 自定义属性 ----- */
+:root {
+  /* 品牌红 */
+  --color-brand: #C41E24;
+  --color-brand-light: #E85D5A;
+  --color-brand-dark: #9B161C;
+  --color-brand-bg: #FEF0EF;
+
+  /* 金色点缀 */
+  --color-gold: #C8963E;
+  --color-gold-light: #D4A853;
+  --color-gold-glow: rgba(200, 150, 62, 0.15);
+
+  /* 暖灰背景 */
+  --color-warm-bg: #F5F0EB;
+  --color-warm-surface: #FBF8F5;
+  --color-warm-surface-alt: #F8F5F1;
+  --color-warm-border: #E5DDD4;
+  --color-warm-border-strong: #D4C9B8;
+
+  /* 墨色文字 */
+  --color-ink: #2C1810;
+  --color-ink-soft: #5A4A40;
+  --color-ink-light: #8A7A6E;
+
+  /* 阴影（暖色系） */
+  --shadow-sm: 0 1px 3px rgba(44, 24, 16, 0.06);
+  --shadow-md: 0 4px 12px rgba(44, 24, 16, 0.08);
+  --shadow-lg: 0 12px 40px rgba(44, 24, 16, 0.12);
+  --shadow-xl: 0 24px 70px rgba(44, 24, 16, 0.16);
+
+  /* 字体 */
+  --font-display: 'ZCOOL QingKe HuangYou', 'Noto Serif SC', serif;
+  --font-body: 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --font-serif: 'Noto Serif SC', 'STSong', 'SimSun', serif;
+
+  /* 间距 */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+
+  /* 圆角 */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 16px;
+
+  /* 语义别名（组件内使用） */
+  --primary: var(--color-brand);
+  --accent: var(--color-gold);
+  --bg: var(--color-warm-bg);
+  --surface: #FFFFFF;
+  --surface-elevated: #FAFAFA;
+  --surface-hover: #F5F5F5;
+  --border: var(--color-warm-border);
+  --text-primary: #1A1210;
+  --text-secondary: #5A4A40;
+  --text-tertiary: #8A7A6E;
+  --error: var(--color-brand);
+  --shadow-xl: 0 24px 70px rgba(44, 24, 16, 0.16);
+}
+
+/* ----- 基础重置 ----- */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-ink);
+  background-color: var(--color-warm-bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: var(--color-warm-bg);
+  overflow: hidden;
+}
+
+#root {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ----- 按钮基础 ----- */
+button {
+  font-family: var(--font-body);
+  cursor: pointer;
+  border: none;
+  background: none;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+}
+
+button:active {
+  transform: scale(0.97);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* ----- 输入框基础 ----- */
+input, textarea, select {
+  font-family: var(--font-body);
+  color: var(--color-ink);
+  border: 1px solid var(--color-warm-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-warm-surface);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+input:focus, textarea:focus, select:focus {
+  outline: none;
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px rgba(196, 30, 36, 0.12);
+}
+
+/* ----- 滚动条 ----- */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(44, 24, 16, 0.15);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(44, 24, 16, 0.25);
+}
+
+/* ----- 动画关键帧 ----- */
+@keyframes modal-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes overlay-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes skeleton-shimmer {
+  0% { background-position: -200px 0; }
+  100% { background-position: calc(200px + 100%) 0; }
+}
+
+@keyframes ripple-anim {
+  to {
+    transform: scale(4);
+    opacity: 0;
+  }
+}
+
+/* ----- 工具类 ----- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ----- 响应式断点 ----- */
+@media (max-width: 900px) {
+  :root {
+    --space-md: 12px;
+    --space-lg: 16px;
+    --space-xl: 24px;
+  }
+}

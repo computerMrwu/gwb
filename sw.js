@@ -1,11 +1,13 @@
-const CACHE_NAME = 'gwpb-cache-v1';
+const CACHE_NAME = 'gwpb-cache-v2';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './index-BEQMoClW.js',
   './index-bSAGpUb6.css',
   './apple-touch-icon.png',
-  './manifest.webmanifest'
+  './manifest.webmanifest',
+  './enhancements.css',
+  './enhancements.js'
 ];
 
 self.addEventListener('install', (event) => {
