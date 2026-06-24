@@ -62,10 +62,13 @@ export interface FontSettings {
 /** 标题字体设置 */
 export interface HeadingSettings {
   h1: string;
+  h1EnFont: string;
   h1Size: number;
   h2: string;
+  h2EnFont: string;
   h2Size: number;
   h3: string;
+  h3EnFont: string;
   h3Size: number;
 }
 
@@ -88,6 +91,27 @@ export interface ParagraphSettings {
   firstLineIndent: number;  // 首行缩进字符数
 }
 
+/** 版头设置 */
+export interface HeaderSettings {
+  enabled: boolean;
+  orgName: string;       // 发文机关标志
+  docNumber: string;     // 发文字号
+  signer: string;        // 签发人
+}
+
+/** 版记设置 */
+export interface FooterSettings {
+  enabled: boolean;
+  cc: string;            // 抄送机关
+  publisher: string;     // 印发机关
+  publishDate: string;   // 印发日期
+}
+
+/** 标题行距设置 */
+export interface TitleLineSettings {
+  lineSpacing: number;   // 标题行距（磅）
+}
+
 /** 完整设置配置 */
 export interface AppSettings {
   page: PageSettings;
@@ -96,10 +120,14 @@ export interface AppSettings {
     titleSize: number;
     body: string;
     bodySize: number;
+    bodyEnFont: string;
   };
   heading: HeadingSettings;
   special: SpecialOptions;
   paragraph: ParagraphSettings;
+  header: HeaderSettings;
+  footer: FooterSettings;
+  titleLine: TitleLineSettings;
 }
 
 /** 应用状态 */

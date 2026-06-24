@@ -26,7 +26,7 @@ function ptToPx(pt: number): number {
 export function paginate(doc: ParsedDocument, settings: AppSettings): A4Page[] {
   const pages: A4Page[] = [];
 
-  // 计算可用内容区域
+  // 计算可用内容区域（设置值单位为 mm）
   const contentWidth = A4_WIDTH_MM - settings.page.leftMargin - settings.page.rightMargin;
   const contentHeight = A4_HEIGHT_MM - settings.page.topMargin - settings.page.bottomMargin;
 
@@ -115,7 +115,7 @@ function estimateElementHeight(element: DocElement, settings: AppSettings, conte
   switch (element.type) {
     case 'title': {
       const fontSizePx = ptToPx(settings.font.titleSize);
-      const lineHeightPx = ptToPx(bodyLineHeight);
+      const lineHeightPx = ptToPx(settings.titleLine.lineSpacing);
       const lines = estimateLines(element.content, contentWidthPx, fontSizePx);
       return lines * lineHeightPx;
     }

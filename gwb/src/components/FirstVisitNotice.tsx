@@ -28,43 +28,47 @@ const FirstVisitNotice: React.FC<FirstVisitNoticeProps> = ({ isOpen, onClose, on
         }
         .notice-content {
           background: #FFFFFF;
-          border-radius: var(--radius-xl);
+          border-radius: 20px;
           width: 100%;
-          max-width: 520px;
+          max-width: 480px;
           max-height: 90vh;
-          overflow: hidden;
+          overflow-y: auto;
           box-shadow: 0 24px 70px rgba(44, 24, 16, 0.25);
           animation: scaleIn 0.3s ease;
           border: 1px solid #E0D8D0;
           position: relative;
         }
         .notice-header {
-          background: linear-gradient(135deg, var(--primary) 0%, #9B1B1F 100%);
-          padding: 32px 28px 24px;
+          background: linear-gradient(135deg, #C41E24 0%, #9B1B1F 100%);
+          padding: 36px 28px 40px;
           text-align: center;
           color: white;
           position: relative;
+          border-radius: 20px 20px 0 0;
         }
-        .notice-header::after {
-          content: '';
+        .notice-header-curve {
           position: absolute;
-          bottom: -20px;
+          bottom: -1px;
           left: 0;
           right: 0;
-          height: 40px;
-          background: #FFFFFF;
-          border-radius: 50% 50% 0 0;
+          height: 32px;
+          overflow: hidden;
+          z-index: 2;
+        }
+        .notice-header-curve svg {
+          display: block;
+          width: 100%;
+          height: 100%;
         }
         .notice-icon {
-          width: 64px;
-          height: 64px;
-          background: rgba(255,255,255,0.2);
+          width: 56px;
+          height: 56px;
+          background: rgba(255,255,255,0.25);
           border-radius: 50%;
           display: flex;
           align-items: center;
           justify-content: center;
-          margin: 0 auto 16px;
-          backdrop-filter: blur(4px);
+          margin: 0 auto 14px;
         }
         .notice-header h2 {
           font-size: 22px;
@@ -74,33 +78,36 @@ const FirstVisitNotice: React.FC<FirstVisitNoticeProps> = ({ isOpen, onClose, on
           letter-spacing: 2px;
         }
         .notice-header p {
-          font-size: 14px;
+          font-size: 13px;
           opacity: 0.9;
           margin: 0;
         }
         .notice-body {
-          padding: 32px 28px 24px;
+          padding: 8px 28px 20px;
+          position: relative;
+          z-index: 1;
+          background: #FFFFFF;
         }
         .feature-list {
           list-style: none;
           padding: 0;
-          margin: 0 0 24px;
+          margin: 0 0 20px;
         }
         .feature-item {
           display: flex;
           align-items: flex-start;
           gap: 14px;
-          padding: 12px 0;
-          border-bottom: 1px solid var(--border);
+          padding: 14px 0;
+          border-bottom: 1px solid #F0EAE3;
         }
         .feature-item:last-child {
           border-bottom: none;
         }
         .feature-icon {
-          width: 36px;
-          height: 36px;
-          background: linear-gradient(135deg, var(--primary) 0%, #9B1B1F 100%);
-          border-radius: var(--radius-md);
+          width: 40px;
+          height: 40px;
+          background: linear-gradient(135deg, #C41E24 0%, #9B1B1F 100%);
+          border-radius: 10px;
           display: flex;
           align-items: center;
           justify-content: center;
@@ -122,37 +129,45 @@ const FirstVisitNotice: React.FC<FirstVisitNoticeProps> = ({ isOpen, onClose, on
         }
         .notice-tip {
           background: #FFFBF5;
-          border: 1px solid #E8D5B8;
-          border-radius: var(--radius-lg);
+          border: 1px solid #F0E5D0;
+          border-radius: 12px;
           padding: 14px 16px;
-          margin-bottom: 20px;
+          margin-bottom: 4px;
         }
         .notice-tip-title {
           font-size: 13px;
           font-weight: 600;
-          color: #A07830;
-          margin-bottom: 6px;
+          color: #B08030;
+          margin-bottom: 8px;
           display: flex;
           align-items: center;
           gap: 6px;
         }
         .notice-tip ul {
           margin: 0;
-          padding-left: 18px;
+          padding-left: 16px;
           font-size: 13px;
           color: #5A4A40;
-          line-height: 1.8;
+          line-height: 1.9;
+        }
+        .notice-tip li {
+          margin-bottom: 2px;
+        }
+        .notice-tip li::marker {
+          color: #C41E24;
+          font-size: 10px;
         }
         .notice-footer {
           display: flex;
           flex-direction: column;
-          gap: 12px;
+          gap: 10px;
           padding: 0 28px 28px;
+          background: #FFFFFF;
         }
         .notice-btn {
           width: 100%;
-          padding: 12px;
-          border-radius: var(--radius-lg);
+          padding: 13px;
+          border-radius: 10px;
           font-size: 15px;
           font-weight: 600;
           cursor: pointer;
@@ -164,7 +179,7 @@ const FirstVisitNotice: React.FC<FirstVisitNoticeProps> = ({ isOpen, onClose, on
           gap: 8px;
         }
         .notice-btn-primary {
-          background: linear-gradient(135deg, var(--primary) 0%, #9B1B1F 100%);
+          background: linear-gradient(135deg, #C41E24 0%, #9B1B1F 100%);
           color: white;
           box-shadow: 0 4px 12px rgba(196, 30, 36, 0.3);
         }
@@ -194,10 +209,19 @@ const FirstVisitNotice: React.FC<FirstVisitNoticeProps> = ({ isOpen, onClose, on
       <div className="notice-content">
         <div className="notice-header">
           <div className="notice-icon">
-            <Sparkles size={32} />
+            <Sparkles size={28} />
           </div>
           <h2>国文宝 · 公文排版</h2>
           <p>专业、高效、符合国标的公文自动排版工具</p>
+          {/* SVG 弧形波浪过渡 */}
+          <div className="notice-header-curve">
+            <svg viewBox="0 0 480 32" preserveAspectRatio="none">
+              <path
+                d="M0,32 L0,16 Q120,0 240,16 Q360,32 480,16 L480,32 Z"
+                fill="#FFFFFF"
+              />
+            </svg>
+          </div>
         </div>
 
         <div className="notice-body">

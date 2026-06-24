@@ -1,5 +1,6 @@
 // ============================================================
 // A4 单页渲染组件
+// 参照 gwpb100.cn 实现方式，所有参数来自设置面板
 // ============================================================
 
 import React from 'react';
@@ -15,7 +16,7 @@ const A4PageComponent: React.FC<A4PageProps> = ({ page, settings, scale = 1 }) =
   const pageStyle: React.CSSProperties = {
     width: `${210 * scale}mm`,
     minHeight: `${297 * scale}mm`,
-    padding: `${settings.page.topMargin * scale}mm ${settings.page.rightMargin * scale}mm ${settings.page.bottomMargin * scale}mm ${settings.page.leftMargin * scale}mm`,
+    padding: `${(settings.page.topMargin / 10) * scale}cm ${(settings.page.rightMargin / 10) * scale}cm ${(settings.page.bottomMargin / 10) * scale}cm ${(settings.page.leftMargin / 10) * scale}cm`,
     transform: `scale(${scale})`,
     transformOrigin: 'top center',
   };
@@ -49,35 +50,31 @@ const A4PageComponent: React.FC<A4PageProps> = ({ page, settings, scale = 1 }) =
         .a4-element {
           word-break: break-all;
           white-space: pre-wrap;
+          margin: 0 !important;
         }
         .a4-element--title {
           text-align: center;
-          margin-bottom: 16px;
         }
         .a4-element--addressee {
-          margin-bottom: 8px;
+          text-align: justify;
+        }
+        .a4-element--paragraph {
+          text-align: justify;
         }
         .a4-element--h1,
         .a4-element--h2,
         .a4-element--h3,
         .a4-element--h4 {
-          margin: 8px 0;
-        }
-        .a4-element--paragraph {
-          margin: 4px 0;
+          text-align: justify;
         }
         .a4-element--signature {
           text-align: right;
-          margin-top: 32px;
         }
         .a4-element--date {
           text-align: right;
         }
         .a4-element--attachment {
-          margin-top: 16px;
-        }
-        .a4-element--empty {
-          height: 1em;
+          text-align: justify;
         }
       `}</style>
     </div>
@@ -87,10 +84,12 @@ const A4PageComponent: React.FC<A4PageProps> = ({ page, settings, scale = 1 }) =
 function getElementStyle(element: { type: string; bold?: boolean }, settings: AppSettings): React.CSSProperties {
   const bodySize = settings.font.bodySize;
   const lineSpacingPt = settings.paragraph.lineSpacing;
+  const titleLineSpacingPt = settings.titleLine.lineSpacing;
+  const bodyFontStack = `'${settings.font.body}', '${settings.font.bodyEnFont}'`;
 
   // 基础样式（所有元素共享）
   const baseStyle: React.CSSProperties = {
-    fontFamily: settings.font.body,
+    fontFamily: bodyFontStack,
     fontSize: `${bodySize}pt`,
     lineHeight: `${lineSpacingPt}pt`,
   };
@@ -99,47 +98,50 @@ function getElementStyle(element: { type: string; bold?: boolean }, settings: Ap
     case 'title':
       return {
         ...baseStyle,
-        fontFamily: settings.font.title,
+        fontFamily: `'${settings.font.title}', '${settings.font.bodyEnFont}'`,
         fontSize: `${settings.font.titleSize}pt`,
-        lineHeight: `${lineSpacingPt}pt`,
-        fontWeight: 'bold',
+        lineHeight: `${titleLineSpacingPt}pt`,
+        fontWeight: 'normal',
         textAlign: 'center',
       };
 
     case 'addressee':
       return {
         ...baseStyle,
-        textAlign: 'left',
+        textAlign: 'justify',
       };
 
     case 'h1':
       return {
         ...baseStyle,
-        fontFamily: settings.heading.h1,
+        fontFamily: `'${settings.heading.h1}', '${settings.heading.h1EnFont}'`,
         fontSize: `${settings.heading.h1Size}pt`,
         lineHeight: `${lineSpacingPt}pt`,
         fontWeight: settings.special.boldH1 ? 'bold' : 'normal',
-        textAlign: 'left',
+        textAlign: 'justify',
+        textIndent: `${settings.paragraph.firstLineIndent}em`,
       };
 
     case 'h2':
       return {
         ...baseStyle,
-        fontFamily: settings.heading.h2,
+        fontFamily: `'${settings.heading.h2}', '${settings.heading.h2EnFont}'`,
         fontSize: `${settings.heading.h2Size}pt`,
         lineHeight: `${lineSpacingPt}pt`,
-        fontWeight: (settings.special.boldH2 || element.bold) ? 'bold' : 'normal',
-        textAlign: 'left',
+        fontWeight: settings.special.boldH2 ? 'bold' : 'normal',
+        textAlign: 'justify',
+        textIndent: `${settings.paragraph.firstLineIndent}em`,
       };
 
     case 'h3':
       return {
         ...baseStyle,
-        fontFamily: settings.heading.h3,
+        fontFamily: `'${settings.heading.h3}', '${settings.heading.h3EnFont}'`,
         fontSize: `${settings.heading.h3Size}pt`,
         lineHeight: `${lineSpacingPt}pt`,
         fontWeight: settings.special.boldH3 ? 'bold' : 'normal',
-        textAlign: 'left',
+        textAlign: 'justify',
+        textIndent: `${settings.paragraph.firstLineIndent}em`,
       };
 
     case 'h4':
@@ -147,7 +149,8 @@ function getElementStyle(element: { type: string; bold?: boolean }, settings: Ap
         ...baseStyle,
         fontSize: `${bodySize}pt`,
         lineHeight: `${lineSpacingPt}pt`,
-        textAlign: 'left',
+        textAlign: 'justify',
+        textIndent: `${settings.paragraph.firstLineIndent}em`,
       };
 
     case 'paragraph':
@@ -157,26 +160,36 @@ function getElementStyle(element: { type: string; bold?: boolean }, settings: Ap
         textAlign: 'justify',
       };
 
-    case 'signature':
+    case 'signature': {
+      const rightIndent = settings.special.addSeal ? '4em' : '2em';
       return {
         ...baseStyle,
         textAlign: 'right',
+        paddingRight: rightIndent,
       };
+    }
 
-    case 'date':
+    case 'date': {
+      const rightIndent = settings.special.addSeal ? '4em' : '2em';
       return {
         ...baseStyle,
         textAlign: 'right',
+        paddingRight: rightIndent,
       };
+    }
 
     case 'attachment':
       return {
         ...baseStyle,
-        textAlign: 'left',
+        textAlign: 'justify',
+        paddingLeft: '2em',
       };
 
     case 'empty':
       return {
+        fontFamily: bodyFontStack,
+        fontSize: `${bodySize}pt`,
+        lineHeight: `${lineSpacingPt}pt`,
         height: `${lineSpacingPt}pt`,
       };
 

@@ -147,14 +147,14 @@ function detectElementType(line: string): DocElementType {
   // 一级标题：一、二、三...
   if (/^[一二三四五六七八九十]+、/.test(line)) return 'h1';
 
-  // 二级标题：（一）（二）...
-  if (/^（[一二三四五六七八九十]+）/.test(line)) return 'h2';
+  // 二级标题：（一）（二）... 支持全角和半角括号
+  if (/^[（(][一二三四五六七八九十]+[）)]/.test(line)) return 'h2';
 
   // 三级标题：1. 2. 3. 或 1、2、3、
   if (/^\d+[\.、]/.test(line)) return 'h3';
 
-  // 四级标题：（1）（2）...
-  if (/^（\d+）/.test(line)) return 'h4';
+  // 四级标题：（1）（2）... 支持全角和半角括号
+  if (/^[（(]\d+[）)]/.test(line)) return 'h4';
 
   // 空行占位
   if (line.length === 0) return 'empty';
@@ -174,9 +174,9 @@ function getHeadingLevel(type: DocElementType, _line: string): number | undefine
   }
 }
 
-/** 判断是否应加粗 */
-function shouldBeBold(type: DocElementType, _line: string): boolean {
-  return type === 'h1' || type === 'h2' || type === 'h3';
+/** 判断是否应加粗 — 默认不加粗，由设置面板控制 */
+function shouldBeBold(_type: DocElementType, _line: string): boolean {
+  return false;
 }
 
 /** 统计字数 */

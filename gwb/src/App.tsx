@@ -19,17 +19,21 @@ const defaultSettings: AppSettings = {
     rightMargin: 26,
   },
   font: {
-    title: '方正小标宋简体',
+    title: '方正小标宋_GBK',
     titleSize: 22,
-    body: '仿宋_GB2312',
+    body: '方正仿宋_GBK',
     bodySize: 16,
+    bodyEnFont: 'Times New Roman',
   },
   heading: {
     h1: '黑体',
+    h1EnFont: 'Times New Roman',
     h1Size: 16,
     h2: '楷体_GB2312',
+    h2EnFont: 'Times New Roman',
     h2Size: 16,
     h3: '仿宋_GB2312',
+    h3EnFont: 'Times New Roman',
     h3Size: 16,
   },
   special: {
@@ -41,16 +45,47 @@ const defaultSettings: AppSettings = {
     addPageNumber: true,
     pageNumberFont: '宋体',
     pageNumberSize: 14,
-    pageNumberStyle: 'odd-right-even-left',
+    pageNumberStyle: 'center',
   },
   paragraph: {
     lineSpacing: 28,
     firstLineIndent: 2,
   },
+  header: {
+    enabled: false,
+    orgName: '',
+    docNumber: '',
+    signer: '',
+  },
+  footer: {
+    enabled: false,
+    cc: '',
+    publisher: '',
+    publishDate: '',
+  },
+  titleLine: {
+    lineSpacing: 30,
+  },
 };
 
 const STORAGE_KEY_SETTINGS = 'gwb_settings';
 const STORAGE_KEY_NOTICE = 'gwb_notice_dismissed';
+
+/** 深度合并对象，用 defaults 补全 parsed 中缺失的字段 */
+function deepMerge(defaults: Record<string, any>, parsed: Record<string, any>): Record<string, any> {
+  const result = { ...defaults };
+  for (const key of Object.keys(defaults)) {
+    const dVal = defaults[key];
+    const pVal = parsed[key];
+    if (pVal === undefined) continue;
+    if (typeof dVal === 'object' && dVal !== null && !Array.isArray(dVal)) {
+      result[key] = deepMerge(dVal, pVal);
+    } else {
+      result[key] = pVal;
+    }
+  }
+  return result;
+}
 
 const sampleText = `关于进一步加强公文格式规范管理的通知
 
@@ -115,7 +150,10 @@ function App() {
     try {
       const savedSettings = localStorage.getItem(STORAGE_KEY_SETTINGS);
       if (savedSettings) {
-        setState(prev => ({ ...prev, settings: JSON.parse(savedSettings) }));
+        // 深度合并：确保旧版 localStorage 数据补全缺失字段
+        const parsed = JSON.parse(savedSettings);
+        const merged = deepMerge(defaultSettings, parsed) as AppSettings;
+        setState(prev => ({ ...prev, settings: merged }));
       }
       const noticeDismissed = localStorage.getItem(STORAGE_KEY_NOTICE);
       if (!noticeDismissed) {
