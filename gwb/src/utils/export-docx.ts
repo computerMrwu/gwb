@@ -7,7 +7,7 @@
 import {
   Document, Paragraph, TextRun, AlignmentType,
   Packer, convertInchesToTwip, Footer, PageNumber, LineRuleType,
-  Table, TableRow, TableCell, WidthType,
+  Table, TableRow, TableCell, WidthType, BorderStyle,
 } from 'docx';
 import type { ParsedDocument, AppSettings, DocElement } from '../types';
 
@@ -623,7 +623,7 @@ function createParagraph(element: DocElement, settings: AppSettings): Paragraph 
   }
 }
 
-/** 根据表格内容创建 docx Table — 按 \n 拆分行、\t 拆分单元格 */
+/** 根据表格内容创建 docx Table — 按 \n 拆分行、\t 或2个以上空格拆分单元格 */
 function createTableFromContent(content: string, settings: AppSettings): Table {
   const bodyFontObj = makeFontObj(settings.font.body, settings.font.bodyEnFont);
   const bodySize = settings.font.bodySize * 2;
@@ -631,10 +631,28 @@ function createTableFromContent(content: string, settings: AppSettings): Table {
   const charSpacing = calcCharSpacing(settings);
 
   const rows = content.split('\n').filter(r => r.trim().length > 0);
-  const tableRows = rows.map(rowText => {
-    const cells = rowText.split('\t');
+
+  // 先将 \t 还原（smartPunctuationConvert 可能将 \t 替换为空格）
+  // 检测单元格分隔符：优先用 \t，否则用2个以上连续空格
+  const parsedRows = rows.map(rowText => {
+    if (rowText.includes('\t')) {
+      return rowText.split('\t').map(c => c.trim());
+    }
+    // 用2个以上连续空格作为分隔符
+    return rowText.split(/\s{2,}/).map(c => c.trim()).filter(c => c.length > 0);
+  });
+
+  // 计算最大列数，为每行补齐空单元格（docx 9.x 要求每行列数一致）
+  const maxCols = Math.max(1, ...parsedRows.map(r => r.length));
+
+  const tableRows = parsedRows.map(cells => {
+    const paddedCells = [...cells];
+    while (paddedCells.length < maxCols) {
+      paddedCells.push('');
+    }
     return new TableRow({
-      children: cells.map(cellText => new TableCell({
+      children: paddedCells.map(cellText => new TableCell({
+        width: { size: 100 / maxCols, type: WidthType.PERCENTAGE },
         children: [
           new Paragraph({
             spacing: { before: 0, after: 0, line: lineSpacing, lineRule: LineRuleType.EXACT },
@@ -655,6 +673,15 @@ function createTableFromContent(content: string, settings: AppSettings): Table {
   return new Table({
     rows: tableRows,
     width: { size: 100, type: WidthType.PERCENTAGE },
+    columnWidths: Array(maxCols).fill(100 / maxCols),
+    borders: {
+      top: { style: BorderStyle.SINGLE, size: 1, color: '000000' },
+      bottom: { style: BorderStyle.SINGLE, size: 1, color: '000000' },
+      left: { style: BorderStyle.SINGLE, size: 1, color: '000000' },
+      right: { style: BorderStyle.SINGLE, size: 1, color: '000000' },
+      insideHorizontal: { style: BorderStyle.SINGLE, size: 1, color: '000000' },
+      insideVertical: { style: BorderStyle.SINGLE, size: 1, color: '000000' },
+    },
   });
 }
 

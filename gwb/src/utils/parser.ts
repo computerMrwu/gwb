@@ -182,15 +182,15 @@ export function parseDocument(rawText: string): ParsedDocument {
     }
 
     // 表格标记处理
-    if (line === '[TABLE_START]') {
+    if (line.trim() === '[TABLE_START]') {
       // 收集表格内容直到 [TABLE_END]
       const tableLines: string[] = [];
       i++;
-      while (i < lines.length && lines[i] !== '[TABLE_END]') {
+      while (i < lines.length && lines[i].trim() !== '[TABLE_END]') {
         tableLines.push(lines[i]);
         i++;
       }
-      if (i < lines.length && lines[i] === '[TABLE_END]') {
+      if (i < lines.length && lines[i].trim() === '[TABLE_END]') {
         i++; // 跳过 [TABLE_END]
       }
       // 将表格内容作为特殊段落存储
@@ -226,8 +226,10 @@ export function parseDocument(rawText: string): ParsedDocument {
       // 回溯 bodyLines 找署名
       if (bodyLines.length > 0) {
         const lastBodyLine = bodyLines.pop()!;
-        // 组织名称特征：长度4-30，不是标题，不是空行
-        if (lastBodyLine.length >= 4 && lastBodyLine.length <= 30 && !matchesHeadingPattern(lastBodyLine)) {
+        // 保护表格标记不被当作署名误吞
+        if (lastBodyLine.startsWith('[TABLE]')) {
+          bodyLines.push(lastBodyLine); // 表格行，放回正文
+        } else if (lastBodyLine.length >= 4 && lastBodyLine.length <= 30 && !matchesHeadingPattern(lastBodyLine)) {
           doc.signature = lastBodyLine;
         } else {
           bodyLines.push(lastBodyLine); // 不符合，放回正文
@@ -331,10 +333,10 @@ function serializeAttachment(block: AttachmentBlock, tracker: HeadingTracker): s
     const line = block.content[j];
 
     // 表格标记处理：收集 [TABLE_START]...[TABLE_END] 打包为 [TABLE] 格式
-    if (line === '[TABLE_START]') {
+    if (line.trim() === '[TABLE_START]') {
       const tableLines: string[] = [];
       j++;
-      while (j < block.content.length && block.content[j] !== '[TABLE_END]') {
+      while (j < block.content.length && block.content[j].trim() !== '[TABLE_END]') {
         tableLines.push(block.content[j]);
         j++;
       }
@@ -342,6 +344,7 @@ function serializeAttachment(block: AttachmentBlock, tracker: HeadingTracker): s
       if (tableLines.length > 0) {
         parts.push('[TABLE]' + tableLines.join('\n'));
       }
+      j--; // 抵消 for 循环的 j++
       continue;
     }
 

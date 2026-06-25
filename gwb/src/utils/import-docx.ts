@@ -16,10 +16,13 @@ export async function extractTextFromDocx(file: File): Promise<string> {
   
   // 将 HTML 中的表格转换为文本格式
   let text = htmlToTextWithTables(html);
-  
+
+  // 合并相邻的表格标记：mammoth 可能将一个大表格拆分为多个 <table>
+  text = mergeAdjacentTables(text);
+
   // 清理多余空行
   text = text.replace(/\n{3,}/g, '\n\n').trim();
-  
+
   return text;
 }
 
@@ -122,6 +125,69 @@ function processChildren(element: Element): string {
 export async function extractTextFromTxt(file: File): Promise<string> {
   const text = await file.text();
   return text;
+}
+
+/**
+ * 合并相邻的表格标记
+ * mammoth 对某些 Word 表格可能输出多个相邻的 <table>，需要合并为一个完整表格
+ * 同时清理没有内容的空表格标记
+ */
+function mergeAdjacentTables(text: string): string {
+  const lines = text.split('\n');
+  const result: string[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
+
+    if (trimmed === '[TABLE_START]') {
+      const tableContents: string[] = [];
+      i++; // 跳过 [TABLE_START]
+
+      // 收集当前表格内容
+      while (i < lines.length && lines[i].trim() !== '[TABLE_END]') {
+        tableContents.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++; // 跳过 [TABLE_END]
+
+      // 检查后面是否紧跟着另一个 [TABLE_START]（中间最多允许2个空行）
+      let emptyLinesBetween = 0;
+      while (i < lines.length && emptyLinesBetween <= 2) {
+        const nextTrimmed = lines[i].trim();
+        if (nextTrimmed === '') {
+          emptyLinesBetween++;
+          i++;
+        } else if (nextTrimmed === '[TABLE_START]') {
+          // 发现相邻表格，合并内容
+          i++; // 跳过下一个 [TABLE_START]
+          while (i < lines.length && lines[i].trim() !== '[TABLE_END]') {
+            tableContents.push(lines[i]);
+            i++;
+          }
+          if (i < lines.length) i++; // 跳过 [TABLE_END]
+          emptyLinesBetween = 0; // 重置计数，继续检查下一个
+        } else {
+          // 不是空行也不是表格开始，回退
+          i -= emptyLinesBetween;
+          break;
+        }
+      }
+
+      // 过滤掉空内容行，只保留有实质内容的行
+      const validRows = tableContents.filter(row => row.trim().length > 0);
+      if (validRows.length > 0) {
+        result.push('[TABLE_START]');
+        result.push(...validRows);
+        result.push('[TABLE_END]');
+      }
+    } else {
+      result.push(lines[i]);
+      i++;
+    }
+  }
+
+  return result.join('\n');
 }
 
 /** 通用导入：根据文件类型自动选择方法 */
