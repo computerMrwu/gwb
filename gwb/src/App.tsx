@@ -4,6 +4,7 @@ import Editor from './components/Editor';
 import Preview from './components/Preview';
 import SettingsModal from './components/SettingsModal';
 import FirstVisitNotice from './components/FirstVisitNotice';
+import ConfirmDialog from './components/ConfirmDialog';
 import { parseDocument } from './utils/parser';
 import { smartPunctuationConvert } from './utils/punctuate';
 import { paginate } from './utils/paginate';
@@ -29,12 +30,15 @@ const defaultSettings: AppSettings = {
     h1: '黑体',
     h1EnFont: 'Times New Roman',
     h1Size: 16,
+    h1FullLine: false,
     h2: '楷体_GB2312',
     h2EnFont: 'Times New Roman',
     h2Size: 16,
+    h2FullLine: false,
     h3: '仿宋_GB2312',
     h3EnFont: 'Times New Roman',
     h3Size: 16,
+    h3FullLine: false,
   },
   special: {
     boldFirstSentence: false,
@@ -46,6 +50,12 @@ const defaultSettings: AppSettings = {
     pageNumberFont: '宋体',
     pageNumberSize: 14,
     pageNumberStyle: 'center',
+    attachmentLabelFont: '黑体',
+    attachmentLabelEnFont: 'Times New Roman',
+    attachmentLabelSize: 16,
+    attachmentListFont: '方正黑体_GBK',
+    attachmentListEnFont: 'Times New Roman',
+    attachmentListSize: 16,
   },
   paragraph: {
     lineSpacing: 28,
@@ -139,6 +149,7 @@ function App() {
   const [parsedDoc, setParsedDoc] = useState<ParsedDocument | null>(null);
   const [pages, setPages] = useState<A4PageType[]>([]);
   const [wordCount, setWordCount] = useState(0);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleToolbarImport = useCallback(() => {
@@ -200,7 +211,12 @@ function App() {
     setState(prev => ({ ...prev, isProcessing: true }));
     try {
       const blob = await generateDocx(parsedDoc, state.settings);
-      downloadBlob(blob, '公文.docx');
+      // 使用文档标题作为导出文件名，剔除非法字符
+      const fileName = (parsedDoc.title || '公文')
+        .replace(/[\\/:*?"<>|]/g, '')
+        .trim()
+        .substring(0, 100) + '.docx';
+      downloadBlob(blob, fileName);
     } catch (err) {
       alert('导出失败：' + (err instanceof Error ? err.message : '未知错误'));
     } finally {
@@ -209,9 +225,16 @@ function App() {
   }, [parsedDoc, state.settings]);
 
   const handleClear = useCallback(() => {
-    if (window.confirm('确定要清空所有内容吗？')) {
-      setState(prev => ({ ...prev, rawText: '' }));
-    }
+    setShowClearConfirm(true);
+  }, []);
+
+  const handleConfirmClear = useCallback(() => {
+    setState(prev => ({ ...prev, rawText: '' }));
+    setShowClearConfirm(false);
+  }, []);
+
+  const handleCancelClear = useCallback(() => {
+    setShowClearConfirm(false);
   }, []);
 
   const handleCloseNotice = useCallback(() => {
@@ -227,10 +250,11 @@ function App() {
     <div className="app">
       <style>{`
         .app {
-          min-height: 100vh;
+          height: 100vh;
           display: flex;
           flex-direction: column;
           background: var(--bg);
+          overflow: hidden;
         }
         .app-main {
           flex: 1;
@@ -304,6 +328,7 @@ function App() {
         onImport={handleToolbarImport}
         onExport={handleExport}
         onClear={handleClear}
+        onShowNotice={() => setState(prev => ({ ...prev, showNotice: true }))}
         canExport={!!state.rawText.trim()}
         wordCount={wordCount}
         pageCount={pages.length}
@@ -350,6 +375,16 @@ function App() {
         isOpen={state.showNotice}
         onClose={handleCloseNotice}
         onDontShowAgain={handleDontShowAgain}
+      />
+
+      <ConfirmDialog
+        isOpen={showClearConfirm}
+        title="清空确认"
+        message="确定要清空所有内容吗？此操作不可撤销。"
+        confirmText="确定清空"
+        cancelText="取消"
+        onConfirm={handleConfirmClear}
+        onCancel={handleCancelClear}
       />
 
       {state.isProcessing && (

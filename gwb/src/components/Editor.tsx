@@ -71,6 +71,8 @@ const Editor: React.FC<EditorProps> = ({ value, onChange, onImport, placeholder 
           flex-direction: column;
           min-width: 0;
           background: var(--color-warm-surface-alt);
+          overflow: hidden;
+          min-height: 0;
         }
         .editor-header {
           display: flex;
@@ -109,6 +111,7 @@ const Editor: React.FC<EditorProps> = ({ value, onChange, onImport, placeholder 
           flex-direction: column;
           padding: 16px;
           min-height: 0;
+          overflow: hidden;
         }
         .editor-textarea {
           flex: 1;
@@ -122,6 +125,7 @@ const Editor: React.FC<EditorProps> = ({ value, onChange, onImport, placeholder 
           background: var(--color-warm-surface);
           color: var(--color-ink);
           font-family: var(--font-body);
+          overflow-y: auto;
         }
         .editor-textarea::placeholder {
           color: var(--color-ink-light);

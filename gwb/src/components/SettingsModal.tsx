@@ -27,12 +27,15 @@ const defaultSettings: AppSettings = {
     h1: '黑体',
     h1EnFont: 'Times New Roman',
     h1Size: 16,
+    h1FullLine: false,
     h2: '楷体_GB2312',
     h2EnFont: 'Times New Roman',
     h2Size: 16,
+    h2FullLine: false,
     h3: '仿宋_GB2312',
     h3EnFont: 'Times New Roman',
     h3Size: 16,
+    h3FullLine: false,
   },
   special: {
     boldFirstSentence: false,
@@ -44,6 +47,12 @@ const defaultSettings: AppSettings = {
     pageNumberFont: '宋体',
     pageNumberSize: 14,
     pageNumberStyle: 'center',
+    attachmentLabelFont: '黑体',
+    attachmentLabelEnFont: 'Times New Roman',
+    attachmentLabelSize: 16,
+    attachmentListFont: '方正黑体_GBK',
+    attachmentListEnFont: 'Times New Roman',
+    attachmentListSize: 16,
   },
   paragraph: {
     lineSpacing: 28,
@@ -148,7 +157,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, settings, onSave,
     }));
   };
 
-  const updateHeading = (key: keyof AppSettings['heading'], value: string | number) => {
+  const updateHeading = (key: keyof AppSettings['heading'], value: string | number | boolean) => {
     setLocalSettings(prev => ({
       ...prev,
       heading: { ...prev.heading, [key]: value },
@@ -672,6 +681,16 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, settings, onSave,
                         />
                         <span className="size-hint">{getSizeHint(localSettings.heading.h1Size)}</span>
                       </div>
+                      <label className="heading-inline-checkbox">
+                        <input
+                          type="checkbox"
+                          className="special-checkbox"
+                          checked={localSettings.heading.h1FullLine}
+                          onChange={e => updateHeading('h1FullLine', e.target.checked)}
+                        />
+                        <span className="special-label">整行标题格式</span>
+                        <span title="勾选后整行使用标题字体排版；不勾选则仅序号部分使用标题字体"><HelpCircle size={14} className="help-icon" /></span>
+                      </label>
                     </div>
                   </div>
                 </div>
@@ -718,6 +737,16 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, settings, onSave,
                         />
                         <span className="size-hint">{getSizeHint(localSettings.heading.h2Size)}</span>
                       </div>
+                      <label className="heading-inline-checkbox">
+                        <input
+                          type="checkbox"
+                          className="special-checkbox"
+                          checked={localSettings.heading.h2FullLine}
+                          onChange={e => updateHeading('h2FullLine', e.target.checked)}
+                        />
+                        <span className="special-label">整行标题格式</span>
+                        <span title="勾选后整行使用标题字体排版；不勾选则仅序号部分使用标题字体"><HelpCircle size={14} className="help-icon" /></span>
+                      </label>
                     </div>
                   </div>
                 </div>
@@ -763,6 +792,62 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, settings, onSave,
                           step={0.5}
                         />
                         <span className="size-hint">{getSizeHint(localSettings.heading.h3Size)}</span>
+                      </div>
+                      <label className="heading-inline-checkbox">
+                        <input
+                          type="checkbox"
+                          className="special-checkbox"
+                          checked={localSettings.heading.h3FullLine}
+                          onChange={e => updateHeading('h3FullLine', e.target.checked)}
+                        />
+                        <span className="special-label">整行标题格式</span>
+                        <span title="勾选后整行使用标题字体排版；不勾选则仅序号部分使用标题字体"><HelpCircle size={14} className="help-icon" /></span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 附件列表字体 */}
+                <div className="heading-config-block">
+                  <div className="heading-config-title">附件列表字体（正文中的附件1.2.3.）</div>
+                  <div className="form-row-3">
+                    <div className="form-group">
+                      <label className="form-label">中文字体</label>
+                      <select
+                        className="form-select"
+                        value={localSettings.special.attachmentListFont}
+                        onChange={e => updateSpecial('attachmentListFont', e.target.value)}
+                      >
+                        {fontOptions.map(f => (
+                          <option key={f} value={f}>{f}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">英数字体</label>
+                      <select
+                        className="form-select"
+                        value={localSettings.special.attachmentListEnFont}
+                        onChange={e => updateSpecial('attachmentListEnFont', e.target.value)}
+                      >
+                        {enFontOptions.map(f => (
+                          <option key={f} value={f}>{f}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">字号</label>
+                      <div className="font-size-input-wrap">
+                        <input
+                          type="number"
+                          className="form-input"
+                          value={localSettings.special.attachmentListSize}
+                          onChange={e => updateSpecial('attachmentListSize', Number(e.target.value))}
+                          min={8}
+                          max={72}
+                          step={0.5}
+                        />
+                        <span className="size-hint">{getSizeHint(localSettings.special.attachmentListSize)}</span>
                       </div>
                     </div>
                   </div>
@@ -1081,6 +1166,18 @@ const modalCSS = `
     color: #2C1810;
     padding-bottom: 4px;
     border-bottom: 1px dashed #D4C9B8;
+  }
+  .heading-inline-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    color: #2C1810;
+  }
+  .heading-inline-checkbox .special-label {
+    color: #2C1810;
   }
 
   /* 字号输入框 */

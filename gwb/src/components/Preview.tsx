@@ -66,6 +66,8 @@ const Preview: React.FC<PreviewProps> = ({ pages, settings }) => {
           flex-direction: column;
           min-width: 0;
           background: var(--color-warm-bg);
+          overflow: hidden;
+          min-height: 0;
         }
         .preview-header {
           display: flex;
@@ -123,7 +125,7 @@ const Preview: React.FC<PreviewProps> = ({ pages, settings }) => {
         }
         .preview-body {
           flex: 1;
-          overflow: auto;
+          overflow-y: auto;
           padding: 20px;
           min-height: 0;
         }
@@ -132,6 +134,7 @@ const Preview: React.FC<PreviewProps> = ({ pages, settings }) => {
           flex-direction: column;
           align-items: center;
           gap: 20px;
+          min-width: 0;
         }
         .preview-empty {
           display: flex;

@@ -2,14 +2,15 @@
 // 顶部工具栏
 // ============================================================
 
-import React from 'react';
-import { Settings, Upload, Download, Trash2, Shield } from 'lucide-react';
+import React, { useState } from 'react';
+import { Settings, Upload, Download, Trash2, Shield, Info, Share2, Check } from 'lucide-react';
 
 interface ToolbarProps {
   onSettings: () => void;
   onImport: () => void;
   onExport: () => void;
   onClear: () => void;
+  onShowNotice: () => void;
   canExport: boolean;
   wordCount: number;
   pageCount: number;
@@ -20,10 +21,34 @@ const Toolbar: React.FC<ToolbarProps> = ({
   onImport,
   onExport,
   onClear,
+  onShowNotice,
   canExport,
   wordCount,
   pageCount,
 }) => {
+  const [shareCopied, setShareCopied] = useState(false);
+
+  const handleShare = async () => {
+    const shareText = `分享一个：公文自动排版工具，导入文稿、全自动规范化排版、无需手动调整格式，亲测好用！一键导入公文文稿、全自动规范化排版、无需手动调整格式，离线处理保护隐私，符合最新格式标准，亲测好用！
+官网：https://www.test.cn/ （完全免费使用）`;
+    
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 2000);
+    } catch {
+      // 降级方案
+      const textarea = document.createElement('textarea');
+      textarea.value = shareText;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 2000);
+    }
+  };
+
   return (
     <header className="toolbar">
       <div className="toolbar-left">
@@ -57,6 +82,19 @@ const Toolbar: React.FC<ToolbarProps> = ({
       </div>
 
       <div className="toolbar-right">
+        {/* 网站简介和分享按钮 — 放在设置按钮左侧 */}
+        <button className="toolbar-btn toolbar-btn--text" onClick={onShowNotice} title="网站简介">
+          <Info size={14} />
+          <span>网站简介</span>
+        </button>
+        <button 
+          className={`toolbar-btn toolbar-btn--text ${shareCopied ? 'toolbar-btn--copied' : ''}`} 
+          onClick={handleShare} 
+          title="分享"
+        >
+          {shareCopied ? <Check size={14} /> : <Share2 size={14} />}
+          <span>{shareCopied ? '已复制' : '分享'}</span>
+        </button>
         <button className="toolbar-btn toolbar-btn--settings" onClick={onSettings} title="设置">
           <Settings size={16} />
           <span>设置</span>
@@ -79,6 +117,14 @@ const Toolbar: React.FC<ToolbarProps> = ({
           <span>导出 Word</span>
         </button>
       </div>
+
+      {/* 分享提示弹窗 */}
+      {shareCopied && (
+        <div className="share-toast">
+          <Check size={16} />
+          已复制本站网址+分享文案，可直接粘贴分享给朋友！~
+        </div>
+      )}
 
       <style>{`
         .toolbar {
@@ -106,7 +152,7 @@ const Toolbar: React.FC<ToolbarProps> = ({
         .toolbar-left {
           display: flex;
           align-items: center;
-          gap: 12px;
+          gap: 10px;
         }
         .toolbar-brand {
           display: flex;
@@ -176,10 +222,29 @@ const Toolbar: React.FC<ToolbarProps> = ({
           font-size: 13px;
           font-weight: 500;
           border: 1px solid transparent;
+          cursor: pointer;
+          background: transparent;
+          transition: all 0.2s;
         }
         .toolbar-btn:hover {
           transform: translateY(-1px);
           box-shadow: var(--shadow-sm);
+        }
+        .toolbar-btn--text {
+          color: var(--color-ink-soft);
+          border-color: var(--color-warm-border);
+          padding: 6px 10px;
+          font-size: 12px;
+        }
+        .toolbar-btn--text:hover {
+          color: var(--color-brand);
+          border-color: var(--color-brand-light);
+          background: var(--color-brand-bg);
+        }
+        .toolbar-btn--copied {
+          color: #2E7D32;
+          border-color: #2E7D32;
+          background: rgba(46, 125, 50, 0.08);
         }
         .toolbar-btn--settings {
           color: var(--color-ink-soft);
@@ -221,6 +286,27 @@ const Toolbar: React.FC<ToolbarProps> = ({
           cursor: not-allowed;
           transform: none;
           box-shadow: none;
+        }
+        .share-toast {
+          position: absolute;
+          top: 72px;
+          left: 50%;
+          transform: translateX(-50%);
+          background: #2E7D32;
+          color: white;
+          padding: 10px 20px;
+          border-radius: 8px;
+          font-size: 13px;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+          animation: slideDown 0.2s ease;
+          z-index: 100;
+        }
+        @keyframes slideDown {
+          from { opacity: 0; transform: translateX(-50%) translateY(-8px); }
+          to { opacity: 1; transform: translateX(-50%) translateY(0); }
         }
         @media (max-width: 900px) {
           .toolbar {

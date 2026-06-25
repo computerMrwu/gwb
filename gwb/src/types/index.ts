@@ -14,6 +14,7 @@ export type DocElementType =
   | 'signature'
   | 'date'
   | 'attachment'
+  | 'table'
   | 'empty'
   | 'header'
   | 'footer';
@@ -30,6 +31,7 @@ export interface DocElement {
 export interface ParsedDocument {
   title: string;
   addressee: string;
+  hasAddressee: boolean;    // 是否存在主送机关（控制首段缩进）
   elements: DocElement[];
   signature: string;
   date: string;
@@ -64,12 +66,15 @@ export interface HeadingSettings {
   h1: string;
   h1EnFont: string;
   h1Size: number;
+  h1FullLine: boolean;       // 一级标题整行标题格式（true = 整行，false = 首句标题格式）
   h2: string;
   h2EnFont: string;
   h2Size: number;
+  h2FullLine: boolean;       // 二级标题整行标题格式
   h3: string;
   h3EnFont: string;
   h3Size: number;
+  h3FullLine: boolean;       // 三级标题整行标题格式
 }
 
 /** 特殊选项设置 */
@@ -83,6 +88,12 @@ export interface SpecialOptions {
   pageNumberFont: string;
   pageNumberSize: number;
   pageNumberStyle: 'single-right' | 'single-left' | 'odd-right-even-left' | 'center';
+  attachmentLabelFont: string;      // 附件标签字体，默认 '黑体'
+  attachmentLabelEnFont: string;   // 附件标签英文字体，默认 'Times New Roman'
+  attachmentLabelSize: number;      // 附件标签字号，默认 16（三号）
+  attachmentListFont: string;       // 附件列表字体，默认 '方正黑体_GBK'
+  attachmentListEnFont: string;    // 附件列表英文字体，默认 'Times New Roman'
+  attachmentListSize: number;       // 附件列表字号，默认 16（三号）
 }
 
 /** 段落设置 */
