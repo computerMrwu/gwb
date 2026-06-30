@@ -71,6 +71,7 @@ function convertBasicPunctuation(text: string): string {
  * - 小数点（3.14 等）
  * - 序号格式（1. 2. 3.）
  * - 表格标记区域 [TABLE_START]...[TABLE_END] 内的 \t 和换行
+ * - 表格、图片引用标记 [TABLE_REF_N] / [IMAGE_REF_N]
  */
 export function smartPunctuationConvert(text: string): string {
   // 使用空字符作为保护标记边界（不会被标点转换影响）
@@ -78,12 +79,20 @@ export function smartPunctuationConvert(text: string): string {
   const SER_TAG = '\x00SER';
   const STD_TAG = '\x00STD';
   const TABLE_TAG = '\x00TABLE';
+  const REF_TAG = '\x00REF';
 
   // 0. 保护表格标记区域：保留 [TABLE_START]...[TABLE_END] 内的 \t 和换行结构
   const protectedTables: string[] = [];
   let protectedText = text.replace(/\[TABLE_START\][\s\S]*?\[TABLE_END\]/g, (match) => {
     protectedTables.push(match);
     return `${TABLE_TAG}${protectedTables.length - 1}\x00`;
+  });
+
+  // 0.1 保护表格、图片引用标记：避免括号被全角化
+  const protectedRefs: string[] = [];
+  protectedText = protectedText.replace(/\[(?:TABLE|IMAGE)_REF_\d+\]/g, (match) => {
+    protectedRefs.push(match);
+    return `${REF_TAG}${protectedRefs.length - 1}\x00`;
   });
 
   // 1. 保护标准号格式：GB/T 9704-2012、ISO 9001、HJ/T 2.2 等
@@ -128,7 +137,12 @@ export function smartPunctuationConvert(text: string): string {
     return protectedTables[parseInt(index, 10)];
   });
 
-  // 7. 清理可能残留的空字符
+  // 7. 恢复表格、图片引用标记
+  protectedText = protectedText.replace(new RegExp(`${REF_TAG}(\\d+)\\x00`, 'g'), (_, index) => {
+    return protectedRefs[parseInt(index, 10)];
+  });
+
+  // 8. 清理可能残留的空字符
   protectedText = protectedText.replace(/\x00/g, '');
 
   return protectedText;

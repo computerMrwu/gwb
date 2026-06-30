@@ -15,6 +15,7 @@ export type DocElementType =
   | 'date'
   | 'attachment'
   | 'table'
+  | 'image'
   | 'empty'
   | 'header'
   | 'footer';
@@ -25,6 +26,8 @@ export interface DocElement {
   content: string;
   level?: number;
   bold?: boolean;
+  tableIndex?: number;
+  imageIndex?: number;
 }
 
 /** 结构化公文 */

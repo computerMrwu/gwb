@@ -9,7 +9,20 @@ import {
   Packer, convertInchesToTwip, Footer, PageNumber, LineRuleType,
   Table, TableRow, TableCell, WidthType, BorderStyle,
 } from 'docx';
+import JSZip from 'jszip';
 import type { ParsedDocument, AppSettings, DocElement } from '../types';
+import { getRawDocxAssets } from './import-docx';
+import {
+  appendRelationships,
+  buildImageContentTypeDefaults,
+  collectRelationshipIds,
+  ensureContentTypeDefaults,
+  getMaxRelationshipId,
+  remapRelationshipIds,
+  replacePlaceholderParagraphs,
+  type PlaceholderReplacement,
+  type RawRelationship,
+} from './raw-docx-assets';
 
 
 /** 将毫米转换为 twips */
@@ -38,9 +51,27 @@ function charWidthTwips(settings: AppSettings): number {
   return bodySizePt * 20 + extraSpacing;
 }
 
+/** 创建后处理占位符段落，后续会被原始表格/图片 XML 整段替换 */
+function createPlaceholderParagraph(token: string, settings: AppSettings): Paragraph {
+  const bodyFontObj = makeFontObj(settings.font.body, settings.font.bodyEnFont);
+  const bodySize = settings.font.bodySize * 2;
+  const lineSpacing = lineSpacingToTwips(settings.paragraph.lineSpacing);
+  return new Paragraph({
+    spacing: { before: 0, after: 0, line: lineSpacing, lineRule: LineRuleType.EXACT },
+    children: [
+      new TextRun({
+        text: token,
+        font: bodyFontObj,
+        size: bodySize,
+      }),
+    ],
+  });
+}
+
 /** 生成 Word 文档 — 不手动分页，让 Word 自动分页 */
 export async function generateDocx(doc: ParsedDocument, settings: AppSettings): Promise<Blob> {
   const children: (Paragraph | Table)[] = [];
+  const rawAssets = getRawDocxAssets();
 
   // === 红头（版头） ===
   if (settings.header.enabled) {
@@ -65,7 +96,19 @@ export async function generateDocx(doc: ParsedDocument, settings: AppSettings): 
       children.push(createParagraph({ type: 'empty', content: '' }, settings));
     }
     if (el.type === 'table') {
-      children.push(createTableFromContent(el.content, settings));
+      const tableIndex = el.tableIndex;
+      if (typeof tableIndex === 'number' && rawAssets.tables[tableIndex]) {
+        children.push(createPlaceholderParagraph(`__TBL_${tableIndex}__`, settings));
+      } else {
+        children.push(createTableFromContent(el.content, settings));
+      }
+    } else if (el.type === 'image') {
+      const imageIndex = el.imageIndex;
+      if (typeof imageIndex === 'number' && rawAssets.imageParagraphs[imageIndex]) {
+        children.push(createPlaceholderParagraph(`__IMG_${imageIndex}__`, settings));
+      } else {
+        children.push(createParagraph({ type: 'paragraph', content: '[图片]' }, settings));
+      }
     } else {
       children.push(createParagraph(el, settings));
     }
@@ -143,7 +186,100 @@ export async function generateDocx(doc: ParsedDocument, settings: AppSettings): 
     }],
   });
 
-  return await Packer.toBlob(document);
+  const blob = await Packer.toBlob(document);
+  return await injectRawAssets(blob);
+}
+
+/** 将导出 docx 中的表格/图片占位符替换为原始 XML 和媒体资源 */
+async function injectRawAssets(blob: Blob): Promise<Blob> {
+  const rawAssets = getRawDocxAssets();
+  if (rawAssets.tables.length === 0 && rawAssets.imageParagraphs.length === 0) {
+    return blob;
+  }
+
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  let documentXml = await zip.file('word/document.xml')?.async('text');
+  if (!documentXml) return blob;
+
+  const replacements: PlaceholderReplacement[] = [];
+  rawAssets.tables.forEach((tableXml, index) => {
+    replacements.push({ token: `__TBL_${index}__`, xml: tableXml });
+  });
+
+  let relsXml = await zip.file('word/_rels/document.xml.rels')?.async('text');
+  if (!relsXml) {
+    relsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+  }
+
+  const relationshipsToAdd: RawRelationship[] = [];
+  const copiedMediaPaths: string[] = [];
+  let nextRelationshipId = getMaxRelationshipId(relsXml) + 1;
+  let copiedImageIndex = 0;
+
+  rawAssets.imageParagraphs.forEach((paragraphXml, index) => {
+    const idMap = new Map<string, string>();
+    for (const oldId of collectRelationshipIds(paragraphXml)) {
+      const originalRel = rawAssets.relationships.find(rel => rel.id === oldId);
+      if (!originalRel || !originalRel.type.includes('/image')) continue;
+
+      const originalPath = relationshipTargetToZipPath(originalRel.target);
+      const imageData = rawAssets.imageFiles.get(originalPath);
+      if (!imageData) continue;
+
+      const newFileName = makeCopiedMediaFileName(originalRel.target, copiedImageIndex++);
+      const newZipPath = `word/media/${newFileName}`;
+      const newTarget = `media/${newFileName}`;
+      const newId = `rId${nextRelationshipId++}`;
+
+      zip.file(newZipPath, imageData);
+      copiedMediaPaths.push(newZipPath);
+      relationshipsToAdd.push({
+        id: newId,
+        type: originalRel.type,
+        target: newTarget,
+        targetMode: originalRel.targetMode,
+      });
+      idMap.set(oldId, newId);
+    }
+
+    replacements.push({
+      token: `__IMG_${index}__`,
+      xml: remapRelationshipIds(paragraphXml, idMap),
+    });
+  });
+
+  documentXml = replacePlaceholderParagraphs(documentXml, replacements);
+  zip.file('word/document.xml', documentXml);
+
+  relsXml = appendRelationships(relsXml, relationshipsToAdd);
+  zip.file('word/_rels/document.xml.rels', relsXml);
+
+  const contentTypesXml = await zip.file('[Content_Types].xml')?.async('text');
+  if (contentTypesXml) {
+    const updatedContentTypes = ensureContentTypeDefaults(
+      contentTypesXml,
+      buildImageContentTypeDefaults(copiedMediaPaths),
+    );
+    zip.file('[Content_Types].xml', updatedContentTypes);
+  }
+
+  return await zip.generateAsync({
+    type: 'blob',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  });
+}
+
+function relationshipTargetToZipPath(target: string): string {
+  const normalized = target.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (normalized.startsWith('word/')) return normalized;
+  if (normalized.startsWith('media/')) return `word/${normalized}`;
+  return `word/${normalized}`;
+}
+
+function makeCopiedMediaFileName(target: string, index: number): string {
+  const normalized = target.replace(/\\/g, '/');
+  const originalName = normalized.split('/').pop() || `image${index}.bin`;
+  return `rawcopy_${index}_${originalName.replace(/[^\w.\-]/g, '_')}`;
 }
 
 // ============================================================
@@ -749,6 +885,21 @@ function buildAttachmentParagraphs(att: string, settings: AppSettings): (Paragra
 
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx];
+
+    const tableRefMatch = line.match(/^\[TABLE_REF_(\d+)\]$/);
+    if (tableRefMatch) {
+      result.push(createPlaceholderParagraph(`__TBL_${tableRefMatch[1]}__`, settings));
+      hasBodyContent = true;
+      continue;
+    }
+
+    const imageRefMatch = line.match(/^\[IMAGE_REF_(\d+)\]$/);
+    if (imageRefMatch) {
+      result.push(createPlaceholderParagraph(`__IMG_${imageRefMatch[1]}__`, settings));
+      hasBodyContent = true;
+      continue;
+    }
+
     const { marker, text } = parseAttachLine(line);
 
     // 空行标记

@@ -1,24 +1,64 @@
 // ============================================================
 // Word 文档导入
 // 使用 mammoth 库读取 .docx 文件内容
-// 保留表格内容，以文本形式输出到对应位置
+// 普通内容保持原方式，表格/图片输出引用占位符并缓存原始 XML
 // ============================================================
 
 import mammoth from 'mammoth';
+import JSZip from 'jszip';
+import {
+  extractImageParagraphs,
+  extractRawTables,
+  parseRelationships,
+  type RawRelationship,
+} from './raw-docx-assets';
+
+export interface RawDocxAssets {
+  tables: string[];
+  imageParagraphs: string[];
+  imageFiles: Map<string, Uint8Array>;
+  relationships: RawRelationship[];
+}
+
+const rawDocxAssets: RawDocxAssets = {
+  tables: [],
+  imageParagraphs: [],
+  imageFiles: new Map(),
+  relationships: [],
+};
+
+export function resetRawDocxAssets(): void {
+  rawDocxAssets.tables = [];
+  rawDocxAssets.imageParagraphs = [];
+  rawDocxAssets.imageFiles = new Map();
+  rawDocxAssets.relationships = [];
+}
+
+export function getRawDocxAssets(): RawDocxAssets {
+  return rawDocxAssets;
+}
 
 /** 从 .docx 文件提取纯文本，保留表格 */
 export async function extractTextFromDocx(file: File): Promise<string> {
   const arrayBuffer = await file.arrayBuffer();
+  resetRawDocxAssets();
+  await extractOriginalAssets(arrayBuffer);
   
-  // 使用 mammoth 的 convertToHtml 获取表格结构
-  const htmlResult = await mammoth.convertToHtml({ arrayBuffer });
+  let imageRefIndex = 0;
+  const convertImage = (mammoth as any).images.imgElement(async () => {
+    const index = imageRefIndex++;
+    return {
+      src: `data:image/gif;base64,R0lGODlhAQABAAAAACw=`,
+      'data-image-ref': String(index),
+    };
+  });
+
+  // 使用 mammoth 的 convertToHtml 获取表格结构，并为图片输出引用属性
+  const htmlResult = await mammoth.convertToHtml({ arrayBuffer }, { convertImage });
   const html = htmlResult.value;
   
-  // 将 HTML 中的表格转换为文本格式
+  // 将 HTML 中的表格/图片转换为引用占位符
   let text = htmlToTextWithTables(html);
-
-  // 合并相邻的表格标记：mammoth 可能将一个大表格拆分为多个 <table>
-  text = mergeAdjacentTables(text);
 
   // 清理多余空行
   text = text.replace(/\n{3,}/g, '\n\n').trim();
@@ -32,20 +72,21 @@ function htmlToTextWithTables(html: string): string {
   const parser = new DOMParser();
   const doc = parser.parseFromString(html, 'text/html');
   
+  const context = { tableIndex: 0 };
   let result = '';
   
   // 遍历所有顶级元素
   const body = doc.body;
   for (let i = 0; i < body.childNodes.length; i++) {
     const node = body.childNodes[i];
-    result += processNode(node);
+    result += processNode(node, context);
   }
   
   return result;
 }
 
 /** 递归处理 DOM 节点 */
-function processNode(node: Node): string {
+function processNode(node: Node, context: { tableIndex: number }): string {
   if (node.nodeType === Node.TEXT_NODE) {
     return node.textContent || '';
   }
@@ -59,18 +100,24 @@ function processNode(node: Node): string {
   
   // 处理表格
   if (tagName === 'table') {
-    return processTable(element);
+    return processTable(context);
+  }
+
+  // 处理图片
+  if (tagName === 'img') {
+    const imageRef = element.getAttribute('data-image-ref');
+    return imageRef !== null ? `\n[IMAGE_REF_${imageRef}]\n` : '';
   }
   
   // 处理段落
   if (tagName === 'p') {
-    const text = processChildren(element);
+    const text = processChildren(element, context);
     return text ? text + '\n' : '\n';
   }
   
   // 处理 div
   if (tagName === 'div') {
-    return processChildren(element) + '\n';
+    return processChildren(element, context) + '\n';
   }
   
   // 处理换行
@@ -80,114 +127,55 @@ function processNode(node: Node): string {
   
   // 处理标题
   if (/^h[1-6]$/.test(tagName)) {
-    return processChildren(element) + '\n';
+    return processChildren(element, context) + '\n';
   }
   
   // 其他元素递归处理子节点
-  return processChildren(element);
+  return processChildren(element, context);
 }
 
-/** 处理表格元素 */
-function processTable(table: Element): string {
-  const rows: string[] = [];
-  const trs = table.querySelectorAll('tr');
-  
-  for (const tr of trs) {
-    const cells: string[] = [];
-    const tds = tr.querySelectorAll('td, th');
-    
-    for (const td of tds) {
-      const cellText = processChildren(td).trim();
-      cells.push(cellText);
-    }
-    
-    if (cells.length > 0) {
-      rows.push(cells.join('\t'));
-    }
-  }
-  
-  // 表格用 [TABLE] 标记包裹
-  if (rows.length === 0) return '';
-  
-  return '\n[TABLE_START]\n' + rows.join('\n') + '\n[TABLE_END]\n';
+/** 处理表格元素：只输出引用，原始表格 XML 由 JSZip 缓存 */
+function processTable(context: { tableIndex: number }): string {
+  const index = context.tableIndex++;
+  return `\n[TABLE_REF_${index}]\n`;
 }
 
 /** 处理子节点 */
-function processChildren(element: Element): string {
+function processChildren(element: Element, context: { tableIndex: number }): string {
   let text = '';
   for (let i = 0; i < element.childNodes.length; i++) {
-    text += processNode(element.childNodes[i]);
+    text += processNode(element.childNodes[i], context);
   }
   return text;
 }
 
 /** 从 .txt 文件读取文本 */
 export async function extractTextFromTxt(file: File): Promise<string> {
+  resetRawDocxAssets();
   const text = await file.text();
   return text;
 }
 
-/**
- * 合并相邻的表格标记
- * mammoth 对某些 Word 表格可能输出多个相邻的 <table>，需要合并为一个完整表格
- * 同时清理没有内容的空表格标记
- */
-function mergeAdjacentTables(text: string): string {
-  const lines = text.split('\n');
-  const result: string[] = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const trimmed = lines[i].trim();
-
-    if (trimmed === '[TABLE_START]') {
-      const tableContents: string[] = [];
-      i++; // 跳过 [TABLE_START]
-
-      // 收集当前表格内容
-      while (i < lines.length && lines[i].trim() !== '[TABLE_END]') {
-        tableContents.push(lines[i]);
-        i++;
-      }
-      if (i < lines.length) i++; // 跳过 [TABLE_END]
-
-      // 检查后面是否紧跟着另一个 [TABLE_START]（中间最多允许2个空行）
-      let emptyLinesBetween = 0;
-      while (i < lines.length && emptyLinesBetween <= 2) {
-        const nextTrimmed = lines[i].trim();
-        if (nextTrimmed === '') {
-          emptyLinesBetween++;
-          i++;
-        } else if (nextTrimmed === '[TABLE_START]') {
-          // 发现相邻表格，合并内容
-          i++; // 跳过下一个 [TABLE_START]
-          while (i < lines.length && lines[i].trim() !== '[TABLE_END]') {
-            tableContents.push(lines[i]);
-            i++;
-          }
-          if (i < lines.length) i++; // 跳过 [TABLE_END]
-          emptyLinesBetween = 0; // 重置计数，继续检查下一个
-        } else {
-          // 不是空行也不是表格开始，回退
-          i -= emptyLinesBetween;
-          break;
-        }
-      }
-
-      // 过滤掉空内容行，只保留有实质内容的行
-      const validRows = tableContents.filter(row => row.trim().length > 0);
-      if (validRows.length > 0) {
-        result.push('[TABLE_START]');
-        result.push(...validRows);
-        result.push('[TABLE_END]');
-      }
-    } else {
-      result.push(lines[i]);
-      i++;
-    }
+/** 从原始 docx 包提取表格、图片、媒体文件和关系 */
+async function extractOriginalAssets(arrayBuffer: ArrayBuffer): Promise<void> {
+  const zip = await JSZip.loadAsync(arrayBuffer);
+  const documentXml = await zip.file('word/document.xml')?.async('text');
+  if (documentXml) {
+    rawDocxAssets.tables = extractRawTables(documentXml);
+    rawDocxAssets.imageParagraphs = extractImageParagraphs(documentXml);
   }
 
-  return result.join('\n');
+  const relsXml = await zip.file('word/_rels/document.xml.rels')?.async('text');
+  if (relsXml) {
+    rawDocxAssets.relationships = parseRelationships(relsXml);
+  }
+
+  const mediaFiles = new Map<string, Uint8Array>();
+  const mediaEntries = Object.keys(zip.files).filter(name => name.startsWith('word/media/') && !zip.files[name].dir);
+  for (const name of mediaEntries) {
+    mediaFiles.set(name, await zip.files[name].async('uint8array'));
+  }
+  rawDocxAssets.imageFiles = mediaFiles;
 }
 
 /** 通用导入：根据文件类型自动选择方法 */

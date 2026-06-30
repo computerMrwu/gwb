@@ -182,6 +182,13 @@ export function parseDocument(rawText: string): ParsedDocument {
     }
 
     // 表格标记处理
+    if (/^\[TABLE_REF_\d+\]$/.test(line) || /^\[IMAGE_REF_\d+\]$/.test(line)) {
+      bodyLines.push(line);
+      lastWasAttachmentNote = false;
+      i++;
+      continue;
+    }
+
     if (line.trim() === '[TABLE_START]') {
       // 收集表格内容直到 [TABLE_END]
       const tableLines: string[] = [];
@@ -268,6 +275,28 @@ function parseBodyElements(lines: string[], tracker: HeadingTracker): DocElement
   const elements: DocElement[] = [];
 
   for (const line of lines) {
+    const tableRefMatch = line.match(/^\[TABLE_REF_(\d+)\]$/);
+    if (tableRefMatch) {
+      elements.push({
+        type: 'table',
+        content: line,
+        tableIndex: parseInt(tableRefMatch[1], 10),
+        bold: false,
+      });
+      continue;
+    }
+
+    const imageRefMatch = line.match(/^\[IMAGE_REF_(\d+)\]$/);
+    if (imageRefMatch) {
+      elements.push({
+        type: 'image',
+        content: line,
+        imageIndex: parseInt(imageRefMatch[1], 10),
+        bold: false,
+      });
+      continue;
+    }
+
     // 表格标记处理
     if (line.startsWith('[TABLE]')) {
       elements.push({
@@ -331,6 +360,18 @@ function serializeAttachment(block: AttachmentBlock, tracker: HeadingTracker): s
   // 处理剩余内容
   for (let j = contentIdx; j < block.content.length; j++) {
     const line = block.content[j];
+
+    const tableRefMatch = line.match(/^\[TABLE_REF_(\d+)\]$/);
+    if (tableRefMatch) {
+      parts.push(line);
+      continue;
+    }
+
+    const imageRefMatch = line.match(/^\[IMAGE_REF_(\d+)\]$/);
+    if (imageRefMatch) {
+      parts.push(line);
+      continue;
+    }
 
     // 表格标记处理：收集 [TABLE_START]...[TABLE_END] 打包为 [TABLE] 格式
     if (line.trim() === '[TABLE_START]') {
