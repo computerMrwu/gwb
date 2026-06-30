@@ -131,15 +131,9 @@ export function parseDocument(rawText: string): ParsedDocument {
 
   if (lines.length === 0) return doc;
 
-  // === 问题1修复：多行标题合并 ===
-  // 从文档开头开始，连续吸收非结构化行作为标题
-  // 不限制行数，只要后续行不是结构化元素就合并
-  let i = 0;
-  const titleLines: string[] = [];
-  while (i < lines.length && !isStructuredLine(lines[i])) {
-    titleLines.push(lines[i]);
-    i++;
-  }
+  // 正文标题采用保守边界：默认取首行，只有明确多行标题证据才合并
+  const { titleLines, nextIndex } = consumeDocumentTitle(lines);
+  let i = nextIndex;
   doc.title = titleLines.join('');
 
   // === 问题2修复：检测主送机关 ===
@@ -462,6 +456,44 @@ function shouldMergeAsMultiLineAttachmentTitle(titleLines: string[], nextLine: s
   return isShortTitleLine(previousLine) && isShortTitleLine(nextLine) && !looksLikeSentence(nextLine);
 }
 
+function consumeDocumentTitle(lines: string[]): { titleLines: string[]; nextIndex: number } {
+  const titleLines: string[] = [];
+  if (lines.length === 0 || isStructuredLine(lines[0])) {
+    return { titleLines, nextIndex: 0 };
+  }
+
+  titleLines.push(lines[0]);
+  let index = 1;
+
+  while (index < lines.length) {
+    const current = lines[index];
+    if (isStructuredLine(current)) break;
+    if (!shouldMergeAsDocumentTitle(titleLines, current)) break;
+
+    titleLines.push(current);
+    index++;
+  }
+
+  return { titleLines, nextIndex: index };
+}
+
+function shouldMergeAsDocumentTitle(titleLines: string[], nextLine: string): boolean {
+  if (titleLines.length >= 3) return false;
+  if (isBracketSubtitle(nextLine)) return true;
+
+  const firstLine = titleLines[0];
+  if (titleLines.length === 1 && isOrgName(firstLine) && isDocumentName(nextLine)) {
+    return true;
+  }
+
+  if (titleLines.length === 1 && isOrgName(firstLine) && isOfficialDocumentTitle(nextLine)) {
+    return true;
+  }
+
+  const previousLine = titleLines[titleLines.length - 1];
+  return isShortTitleLine(previousLine) && isShortTitleLine(nextLine) && !looksLikeSentence(nextLine);
+}
+
 // ============================================================
 // 辅助判断函数
 // ============================================================
@@ -514,6 +546,10 @@ function isOrgName(line: string): boolean {
 
 function isDocumentName(line: string): boolean {
   return line.length <= 32 && /(办法|规定|制度|方案|流程|表单|申请单|简表|清单|纪律|细则|规则|通知)([（(].{1,20}[）)])?$/.test(line);
+}
+
+function isOfficialDocumentTitle(line: string): boolean {
+  return line.length <= 40 && /^关于.+(通知|请示|报告|函|批复|意见|决定)$/.test(line);
 }
 
 function isShortTitleLine(line: string): boolean {
