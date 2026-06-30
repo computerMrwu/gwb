@@ -213,6 +213,7 @@ function App() {
       const blob = await generateDocx(parsedDoc, state.settings);
       // 使用文档标题作为导出文件名，剔除非法字符
       const fileName = (parsedDoc.title || '公文')
+        .replace(/\[(?:TABLE|IMAGE)_REF_\d+\]/g, '')
         .replace(/[\\/:*?"<>|]/g, '')
         .trim()
         .substring(0, 100) + '.docx';

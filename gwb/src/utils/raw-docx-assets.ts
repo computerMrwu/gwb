@@ -36,12 +36,32 @@ const IMAGE_CONTENT_TYPES: Record<string, string> = {
 
 /** 提取 document.xml 中的原始表格 XML，保持出现顺序 */
 export function extractRawTables(documentXml: string): string[] {
-  return documentXml.match(/<w:tbl\b[\s\S]*?<\/w:tbl>/g) || [];
+  const tables: string[] = [];
+  const tokenRegex = /<w:tbl\b[^>]*>|<\/w:tbl>/g;
+  let depth = 0;
+  let start = -1;
+  let match: RegExpExecArray | null;
+
+  while ((match = tokenRegex.exec(documentXml)) !== null) {
+    const token = match[0];
+    if (token.startsWith('<w:tbl')) {
+      if (depth === 0) start = match.index;
+      depth++;
+    } else {
+      depth--;
+      if (depth === 0 && start >= 0) {
+        tables.push(documentXml.slice(start, match.index + token.length));
+        start = -1;
+      }
+    }
+  }
+
+  return tables;
 }
 
 /** 提取包含图片的段落 XML，支持 DrawingML 和旧版 VML 图片 */
 export function extractImageParagraphs(documentXml: string): string[] {
-  const paragraphs = documentXml.match(/<w:p\b[\s\S]*?<\/w:p>/g) || [];
+  const paragraphs = extractTopLevelParagraphs(documentXml);
   return paragraphs.filter(p => p.includes('<w:drawing') || p.includes('<w:pict'));
 }
 
@@ -50,7 +70,7 @@ export function replacePlaceholderParagraphs(documentXml: string, replacements: 
   let result = documentXml;
   for (const replacement of replacements) {
     const paragraphs = result.match(/<w:p\b[\s\S]*?<\/w:p>/g) || [];
-    const targetParagraph = paragraphs.find(p => p.includes(replacement.token));
+    const targetParagraph = paragraphs.find(p => p.includes(replacement.token) || extractParagraphText(p).includes(replacement.token));
     if (targetParagraph) {
       result = result.replace(targetParagraph, replacement.xml);
     }
@@ -138,6 +158,60 @@ export function collectRelationshipIds(xml: string): string[] {
   return [...ids];
 }
 
+/** 扫描 document.xml 中仍未替换的占位符 */
+export function findUnresolvedPlaceholders(documentXml: string): string[] {
+  const matches = [
+    ...documentXml.matchAll(/\[(?:TABLE|IMAGE)_REF_\d+\]/g),
+    ...documentXml.matchAll(/__(?:TBL|IMG)_\d+__/g),
+  ].map(m => m[0]);
+  return [...new Set(matches)];
+}
+
+function extractTopLevelParagraphs(documentXml: string): string[] {
+  const bodyMatch = documentXml.match(/<w:body\b[\s\S]*?<\/w:body>/);
+  if (!bodyMatch) return documentXml.match(/<w:p\b[\s\S]*?<\/w:p>/g) || [];
+
+  const bodyXml = bodyMatch[0];
+  const paragraphs: string[] = [];
+  let index = 0;
+  while (index < bodyXml.length) {
+    const paragraphStart = bodyXml.indexOf('<w:p', index);
+    const tableStart = bodyXml.indexOf('<w:tbl', index);
+    if (paragraphStart < 0) break;
+    if (tableStart >= 0 && tableStart < paragraphStart) {
+      index = findMatchingTableEnd(bodyXml, tableStart);
+      continue;
+    }
+    const paragraphEnd = bodyXml.indexOf('</w:p>', paragraphStart);
+    if (paragraphEnd < 0) break;
+    paragraphs.push(bodyXml.slice(paragraphStart, paragraphEnd + '</w:p>'.length));
+    index = paragraphEnd + '</w:p>'.length;
+  }
+  return paragraphs;
+}
+
+function findMatchingTableEnd(xml: string, startIndex: number): number {
+  const tokenRegex = /<w:tbl\b[^>]*>|<\/w:tbl>/g;
+  tokenRegex.lastIndex = startIndex;
+  let depth = 0;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRegex.exec(xml)) !== null) {
+    if (match[0].startsWith('<w:tbl')) {
+      depth++;
+    } else {
+      depth--;
+      if (depth === 0) return match.index + match[0].length;
+    }
+  }
+  return xml.length;
+}
+
+function extractParagraphText(paragraphXml: string): string {
+  return [...paragraphXml.matchAll(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g)]
+    .map(match => decodeXmlText(match[1]))
+    .join('');
+}
+
 function getXmlAttr(attrs: string, name: string): string {
   const match = attrs.match(new RegExp(`\\b${name}=["']([^"']*)["']`));
   return match?.[1] || '';
@@ -149,4 +223,13 @@ function escapeXmlAttr(value: string): string {
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function decodeXmlText(value: string): string {
+  return value
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
 }

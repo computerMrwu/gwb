@@ -84,7 +84,7 @@ const Toolbar: React.FC<ToolbarProps> = ({
       <div className="toolbar-right">
         {/* 网站简介和分享按钮 — 放在设置按钮左侧 */}
         <button className="toolbar-btn toolbar-btn--text" onClick={onShowNotice} title="网站简介">
-          <Info size={14} />
+          <Info size={16} />
           <span>网站简介</span>
         </button>
         <button 
@@ -92,7 +92,7 @@ const Toolbar: React.FC<ToolbarProps> = ({
           onClick={handleShare} 
           title="分享"
         >
-          {shareCopied ? <Check size={14} /> : <Share2 size={14} />}
+          {shareCopied ? <Check size={16} /> : <Share2 size={16} />}
           <span>{shareCopied ? '已复制' : '分享'}</span>
         </button>
         <button className="toolbar-btn toolbar-btn--settings" onClick={onSettings} title="设置">
@@ -233,8 +233,6 @@ const Toolbar: React.FC<ToolbarProps> = ({
         .toolbar-btn--text {
           color: var(--color-ink-soft);
           border-color: var(--color-warm-border);
-          padding: 6px 10px;
-          font-size: 12px;
         }
         .toolbar-btn--text:hover {
           color: var(--color-brand);

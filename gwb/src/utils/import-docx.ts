@@ -1,10 +1,9 @@
 // ============================================================
 // Word 文档导入
-// 使用 mammoth 库读取 .docx 文件内容
-// 普通内容保持原方式，表格/图片输出引用占位符并缓存原始 XML
+// 直接读取 .docx 包内 document.xml
+// 普通文字走文本通道，表格/图片走原始 XML 资源通道
 // ============================================================
 
-import mammoth from 'mammoth';
 import JSZip from 'jszip';
 import {
   extractImageParagraphs,
@@ -42,23 +41,13 @@ export function getRawDocxAssets(): RawDocxAssets {
 export async function extractTextFromDocx(file: File): Promise<string> {
   const arrayBuffer = await file.arrayBuffer();
   resetRawDocxAssets();
-  await extractOriginalAssets(arrayBuffer);
-  
-  let imageRefIndex = 0;
-  const convertImage = (mammoth as any).images.imgElement(async () => {
-    const index = imageRefIndex++;
-    return {
-      src: `data:image/gif;base64,R0lGODlhAQABAAAAACw=`,
-      'data-image-ref': String(index),
-    };
-  });
+  const zip = await JSZip.loadAsync(arrayBuffer);
+  await extractOriginalAssets(zip);
 
-  // 使用 mammoth 的 convertToHtml 获取表格结构，并为图片输出引用属性
-  const htmlResult = await mammoth.convertToHtml({ arrayBuffer }, { convertImage });
-  const html = htmlResult.value;
-  
-  // 将 HTML 中的表格/图片转换为引用占位符
-  let text = htmlToTextWithTables(html);
+  const documentXml = await zip.file('word/document.xml')?.async('text');
+  if (!documentXml) return '';
+
+  let text = extractTextLinesFromDocumentXml(documentXml).join('\n');
 
   // 清理多余空行
   text = text.replace(/\n{3,}/g, '\n\n').trim();
@@ -66,87 +55,76 @@ export async function extractTextFromDocx(file: File): Promise<string> {
   return text;
 }
 
-/** 将 HTML 转换为文本，保留表格结构 */
-function htmlToTextWithTables(html: string): string {
-  // 临时创建一个 DOM 解析器
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(html, 'text/html');
-  
-  const context = { tableIndex: 0 };
-  let result = '';
-  
-  // 遍历所有顶级元素
-  const body = doc.body;
-  for (let i = 0; i < body.childNodes.length; i++) {
-    const node = body.childNodes[i];
-    result += processNode(node, context);
+/** 直接从 document.xml 按正文顺序提取文字和资源引用 */
+export function extractTextLinesFromDocumentXml(documentXml: string): string[] {
+  const bodyMatch = documentXml.match(/<w:body\b[\s\S]*?<\/w:body>/);
+  if (!bodyMatch) return [];
+
+  const bodyXml = bodyMatch[0];
+  const lines: string[] = [];
+  let tableIndex = 0;
+  let imageIndex = 0;
+  let index = 0;
+
+  while (index < bodyXml.length) {
+    const paragraphStart = bodyXml.indexOf('<w:p', index);
+    const tableStart = bodyXml.indexOf('<w:tbl', index);
+    const candidates = [paragraphStart, tableStart].filter(pos => pos >= 0);
+    if (candidates.length === 0) break;
+
+    const nextStart = Math.min(...candidates);
+    if (nextStart === tableStart) {
+      const tableEnd = findMatchingTableEnd(bodyXml, tableStart);
+      lines.push(`[TABLE_REF_${tableIndex++}]`);
+      index = tableEnd;
+      continue;
+    }
+
+    const paragraphEnd = bodyXml.indexOf('</w:p>', paragraphStart);
+    if (paragraphEnd < 0) break;
+    const paragraphXml = bodyXml.slice(paragraphStart, paragraphEnd + '</w:p>'.length);
+    if (paragraphXml.includes('<w:drawing') || paragraphXml.includes('<w:pict')) {
+      lines.push(`[IMAGE_REF_${imageIndex++}]`);
+    } else {
+      const text = extractTextFromParagraphXml(paragraphXml).trim();
+      if (text) lines.push(text);
+    }
+    index = paragraphEnd + '</w:p>'.length;
   }
-  
-  return result;
+
+  return lines;
 }
 
-/** 递归处理 DOM 节点 */
-function processNode(node: Node, context: { tableIndex: number }): string {
-  if (node.nodeType === Node.TEXT_NODE) {
-    return node.textContent || '';
+function findMatchingTableEnd(xml: string, startIndex: number): number {
+  const tokenRegex = /<w:tbl\b[^>]*>|<\/w:tbl>/g;
+  tokenRegex.lastIndex = startIndex;
+  let depth = 0;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRegex.exec(xml)) !== null) {
+    if (match[0].startsWith('<w:tbl')) {
+      depth++;
+    } else {
+      depth--;
+      if (depth === 0) return match.index + match[0].length;
+    }
   }
-  
-  if (node.nodeType !== Node.ELEMENT_NODE) {
-    return '';
-  }
-  
-  const element = node as Element;
-  const tagName = element.tagName.toLowerCase();
-  
-  // 处理表格
-  if (tagName === 'table') {
-    return processTable(context);
-  }
-
-  // 处理图片
-  if (tagName === 'img') {
-    const imageRef = element.getAttribute('data-image-ref');
-    return imageRef !== null ? `\n[IMAGE_REF_${imageRef}]\n` : '';
-  }
-  
-  // 处理段落
-  if (tagName === 'p') {
-    const text = processChildren(element, context);
-    return text ? text + '\n' : '\n';
-  }
-  
-  // 处理 div
-  if (tagName === 'div') {
-    return processChildren(element, context) + '\n';
-  }
-  
-  // 处理换行
-  if (tagName === 'br') {
-    return '\n';
-  }
-  
-  // 处理标题
-  if (/^h[1-6]$/.test(tagName)) {
-    return processChildren(element, context) + '\n';
-  }
-  
-  // 其他元素递归处理子节点
-  return processChildren(element, context);
+  return xml.length;
 }
 
-/** 处理表格元素：只输出引用，原始表格 XML 由 JSZip 缓存 */
-function processTable(context: { tableIndex: number }): string {
-  const index = context.tableIndex++;
-  return `\n[TABLE_REF_${index}]\n`;
-}
-
-/** 处理子节点 */
-function processChildren(element: Element, context: { tableIndex: number }): string {
-  let text = '';
-  for (let i = 0; i < element.childNodes.length; i++) {
-    text += processNode(element.childNodes[i], context);
+function extractTextFromParagraphXml(paragraphXml: string): string {
+  const parts: string[] = [];
+  const tokenRegex = /<w:t\b[^>]*>([\s\S]*?)<\/w:t>|<w:tab\b[^\/]*\/>|<w:br\b[^\/]*\/>/g;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRegex.exec(paragraphXml)) !== null) {
+    if (match[0].startsWith('<w:t')) {
+      parts.push(decodeXmlText(match[1] || ''));
+    } else if (match[0].startsWith('<w:tab')) {
+      parts.push('\t');
+    } else if (match[0].startsWith('<w:br')) {
+      parts.push('\n');
+    }
   }
-  return text;
+  return parts.join('');
 }
 
 /** 从 .txt 文件读取文本 */
@@ -157,8 +135,7 @@ export async function extractTextFromTxt(file: File): Promise<string> {
 }
 
 /** 从原始 docx 包提取表格、图片、媒体文件和关系 */
-async function extractOriginalAssets(arrayBuffer: ArrayBuffer): Promise<void> {
-  const zip = await JSZip.loadAsync(arrayBuffer);
+async function extractOriginalAssets(zip: JSZip): Promise<void> {
   const documentXml = await zip.file('word/document.xml')?.async('text');
   if (documentXml) {
     rawDocxAssets.tables = extractRawTables(documentXml);
@@ -176,6 +153,15 @@ async function extractOriginalAssets(arrayBuffer: ArrayBuffer): Promise<void> {
     mediaFiles.set(name, await zip.files[name].async('uint8array'));
   }
   rawDocxAssets.imageFiles = mediaFiles;
+}
+
+function decodeXmlText(value: string): string {
+  return value
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
 }
 
 /** 通用导入：根据文件类型自动选择方法 */

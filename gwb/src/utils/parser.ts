@@ -82,11 +82,24 @@ function matchesHeadingPattern(line: string): boolean {
   return HEADING_PATTERNS.some(p => p.regex.test(line));
 }
 
+/** 判断是否为原始表格/图片资源引用 */
+function isRawAssetRef(line: string): boolean {
+  return /^\[(TABLE|IMAGE)_REF_\d+\]$/.test(line);
+}
+
+/** 将粘连在普通文本中的资源引用拆成独立行 */
+function normalizeRawAssetRefs(text: string): string {
+  return text
+    .replace(/(\[(?:TABLE|IMAGE)_REF_\d+\])/g, '\n$1\n')
+    .replace(/\n{3,}/g, '\n\n');
+}
+
 /** 判断一行是否为结构化元素（标题、主送机关、日期、附件标记等）
  * 注意：不包含署名检测，因为署名只出现在文档末尾，
  * 不应干扰标题/附件标题的合并逻辑
  */
 function isStructuredLine(line: string): boolean {
+  if (isRawAssetRef(line)) return true;
   if (matchesHeadingPattern(line)) return true;
   if (isAddressee(line)) return true;
   if (isDate(line)) return true;
@@ -101,7 +114,7 @@ function isStructuredLine(line: string): boolean {
 
 /** 解析公文文本 */
 export function parseDocument(rawText: string): ParsedDocument {
-  const text = smartPunctuationConvert(rawText).trim();
+  const text = smartPunctuationConvert(normalizeRawAssetRefs(rawText)).trim();
   const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
 
   const doc: ParsedDocument = {
@@ -234,7 +247,7 @@ export function parseDocument(rawText: string): ParsedDocument {
       if (bodyLines.length > 0) {
         const lastBodyLine = bodyLines.pop()!;
         // 保护表格标记不被当作署名误吞
-        if (lastBodyLine.startsWith('[TABLE]')) {
+        if (lastBodyLine.startsWith('[TABLE]') || isRawAssetRef(lastBodyLine)) {
           bodyLines.push(lastBodyLine); // 表格行，放回正文
         } else if (lastBodyLine.length >= 4 && lastBodyLine.length <= 30 && !matchesHeadingPattern(lastBodyLine)) {
           doc.signature = lastBodyLine;
@@ -345,14 +358,8 @@ function serializeAttachment(block: AttachmentBlock, tracker: HeadingTracker): s
   const parts: string[] = [];
   parts.push(`[ATTACH_LABEL]${block.label}`);
 
-  // 从附件内容开头开始，连续吸收非结构化行作为附件标题
-  // 与主标题使用完全相同的通用逻辑
-  let contentIdx = 0;
-  const titleLines: string[] = [];
-  while (contentIdx < block.content.length && !isStructuredLine(block.content[contentIdx])) {
-    titleLines.push(block.content[contentIdx]);
-    contentIdx++;
-  }
+  const { titleLines, nextIndex } = consumeAttachmentTitle(block.content);
+  let contentIdx = nextIndex;
   if (titleLines.length > 0) {
     parts.push(`[ATTACH_TITLE]${titleLines.join('')}`);
   }
@@ -360,6 +367,21 @@ function serializeAttachment(block: AttachmentBlock, tracker: HeadingTracker): s
   // 处理剩余内容
   for (let j = contentIdx; j < block.content.length; j++) {
     const line = block.content[j];
+
+    if (isSubAttachmentNote(line)) {
+      parts.push(`[SUB_ATTACH_NOTE]${line}`);
+      continue;
+    }
+
+    if (isSubAttachmentLabel(line)) {
+      parts.push(`[SUB_ATTACH_LABEL]${line}`);
+      const nextLine = block.content[j + 1];
+      if (nextLine && !isStructuredLine(nextLine) && !isSubAttachmentNote(nextLine)) {
+        parts.push(`[SUB_ATTACH_TITLE]${nextLine}`);
+        j++;
+      }
+      continue;
+    }
 
     const tableRefMatch = line.match(/^\[TABLE_REF_(\d+)\]$/);
     if (tableRefMatch) {
@@ -402,6 +424,44 @@ function serializeAttachment(block: AttachmentBlock, tracker: HeadingTracker): s
   return parts.join('\n');
 }
 
+function consumeAttachmentTitle(lines: string[]): { titleLines: string[]; nextIndex: number } {
+  const titleLines: string[] = [];
+  if (lines.length === 0 || isStructuredLine(lines[0])) {
+    return { titleLines, nextIndex: 0 };
+  }
+
+  titleLines.push(lines[0]);
+  let index = 1;
+
+  while (index < lines.length) {
+    const current = lines[index];
+    if (isStructuredLine(current)) break;
+    if (!shouldMergeAsMultiLineAttachmentTitle(titleLines, current)) break;
+
+    titleLines.push(current);
+    index++;
+  }
+
+  return { titleLines, nextIndex: index };
+}
+
+function shouldMergeAsMultiLineAttachmentTitle(titleLines: string[], nextLine: string): boolean {
+  if (titleLines.length >= 3) return false;
+  if (isBracketSubtitle(nextLine)) return true;
+
+  const firstLine = titleLines[0];
+  if (titleLines.length === 1 && isOrgName(firstLine) && isDocumentName(nextLine)) {
+    return true;
+  }
+
+  if (isNumberedShortTitle(firstLine) && isShortTitleLine(nextLine)) {
+    return true;
+  }
+
+  const previousLine = titleLines[titleLines.length - 1];
+  return isShortTitleLine(previousLine) && isShortTitleLine(nextLine) && !looksLikeSentence(nextLine);
+}
+
 // ============================================================
 // 辅助判断函数
 // ============================================================
@@ -442,6 +502,38 @@ function isDate(line: string): boolean {
     /^二.\d{1,2}月\d{1,2}日$/,
   ];
   return datePatterns.some(p => p.test(line));
+}
+
+function isBracketSubtitle(line: string): boolean {
+  return /^[（(][^（）()]{1,20}[）)]$/.test(line);
+}
+
+function isOrgName(line: string): boolean {
+  return line.length <= 24 && /(医院|中心|公司|学校|委员会|办公室|集团|单位|部门|科室|街道|服务中心)$/.test(line);
+}
+
+function isDocumentName(line: string): boolean {
+  return line.length <= 32 && /(办法|规定|制度|方案|流程|表单|申请单|简表|清单|纪律|细则|规则|通知)([（(].{1,20}[）)])?$/.test(line);
+}
+
+function isShortTitleLine(line: string): boolean {
+  return line.length <= 24 && !looksLikeSentence(line);
+}
+
+function isNumberedShortTitle(line: string): boolean {
+  return /^\d+[：:]/.test(line) && line.length <= 24;
+}
+
+function looksLikeSentence(line: string): boolean {
+  return /[。；;，,]$/.test(line) || /[。；;，,]/.test(line) && line.length > 18;
+}
+
+function isSubAttachmentNote(line: string): boolean {
+  return /^(附件|附表)[：:]\s*.+/.test(line);
+}
+
+function isSubAttachmentLabel(line: string): boolean {
+  return /^(附件|附表)\d*$/.test(line);
 }
 
 /** 统计字数 */

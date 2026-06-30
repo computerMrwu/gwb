@@ -17,6 +17,7 @@ import {
   buildImageContentTypeDefaults,
   collectRelationshipIds,
   ensureContentTypeDefaults,
+  findUnresolvedPlaceholders,
   getMaxRelationshipId,
   remapRelationshipIds,
   replacePlaceholderParagraphs,
@@ -201,11 +202,6 @@ async function injectRawAssets(blob: Blob): Promise<Blob> {
   let documentXml = await zip.file('word/document.xml')?.async('text');
   if (!documentXml) return blob;
 
-  const replacements: PlaceholderReplacement[] = [];
-  rawAssets.tables.forEach((tableXml, index) => {
-    replacements.push({ token: `__TBL_${index}__`, xml: tableXml });
-  });
-
   let relsXml = await zip.file('word/_rels/document.xml.rels')?.async('text');
   if (!relsXml) {
     relsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
@@ -216,9 +212,9 @@ async function injectRawAssets(blob: Blob): Promise<Blob> {
   let nextRelationshipId = getMaxRelationshipId(relsXml) + 1;
   let copiedImageIndex = 0;
 
-  rawAssets.imageParagraphs.forEach((paragraphXml, index) => {
+  const remapAssetXml = (assetXml: string): string => {
     const idMap = new Map<string, string>();
-    for (const oldId of collectRelationshipIds(paragraphXml)) {
+    for (const oldId of collectRelationshipIds(assetXml)) {
       const originalRel = rawAssets.relationships.find(rel => rel.id === oldId);
       if (!originalRel || !originalRel.type.includes('/image')) continue;
 
@@ -241,14 +237,26 @@ async function injectRawAssets(blob: Blob): Promise<Blob> {
       });
       idMap.set(oldId, newId);
     }
+    return remapRelationshipIds(assetXml, idMap);
+  };
 
+  const replacements: PlaceholderReplacement[] = [];
+  rawAssets.tables.forEach((tableXml, index) => {
+    replacements.push({ token: `__TBL_${index}__`, xml: remapAssetXml(tableXml) });
+  });
+
+  rawAssets.imageParagraphs.forEach((paragraphXml, index) => {
     replacements.push({
       token: `__IMG_${index}__`,
-      xml: remapRelationshipIds(paragraphXml, idMap),
+      xml: remapAssetXml(paragraphXml),
     });
   });
 
   documentXml = replacePlaceholderParagraphs(documentXml, replacements);
+  const unresolved = findUnresolvedPlaceholders(documentXml);
+  if (unresolved.length > 0) {
+    throw new Error(`导出后仍有未替换的资源占位符：${unresolved.join('、')}`);
+  }
   zip.file('word/document.xml', documentXml);
 
   relsXml = appendRelationships(relsXml, relationshipsToAdd);
@@ -829,11 +837,15 @@ const ATTACH_H2_PREFIX = '[ATTACH_H2]';
 const ATTACH_H3_PREFIX = '[ATTACH_H3]';
 const ATTACH_H4_PREFIX = '[ATTACH_H4]';
 const ATTACH_EMPTY_PREFIX = '[ATTACH_EMPTY]';
+const SUB_ATTACH_NOTE_PREFIX = '[SUB_ATTACH_NOTE]';
+const SUB_ATTACH_LABEL_PREFIX = '[SUB_ATTACH_LABEL]';
+const SUB_ATTACH_TITLE_PREFIX = '[SUB_ATTACH_TITLE]';
 
 /** 从附件行中提取标记类型和实际文本 */
 function parseAttachLine(line: string): { marker: string; text: string } {
   const prefixes = [
     ATTACH_LABEL_PREFIX, ATTACH_TITLE_PREFIX,
+    SUB_ATTACH_NOTE_PREFIX, SUB_ATTACH_LABEL_PREFIX, SUB_ATTACH_TITLE_PREFIX,
     ATTACH_H1_PREFIX, ATTACH_H2_PREFIX, ATTACH_H3_PREFIX, ATTACH_H4_PREFIX,
     ATTACH_EMPTY_PREFIX, '[TABLE]',
   ];
@@ -917,6 +929,35 @@ function buildAttachmentParagraphs(att: string, settings: AppSettings): (Paragra
 
     // 附件标题
     if (marker === ATTACH_TITLE_PREFIX) {
+      result.push(createParagraph({ type: 'title', content: text }, settings));
+      hasBodyContent = true;
+      continue;
+    }
+
+    // 二级附件/附表说明：参照正文后附件说明格式
+    if (marker === SUB_ATTACH_NOTE_PREFIX) {
+      if (hasBodyContent && !hasNoteStarted) {
+        result.push(createParagraph({ type: 'empty', content: '' }, settings));
+        result.push(createParagraph({ type: 'empty', content: '' }, settings));
+      }
+      hasNoteStarted = true;
+      noteJustEnded = false;
+      const para = createAttachmentNoteParagraph(text, settings);
+      result.push(para || createParagraph({ type: 'paragraph', content: text }, settings));
+      continue;
+    }
+
+    // 二级附件/附表标签：参照独立附件内容格式
+    if (marker === SUB_ATTACH_LABEL_PREFIX) {
+      result.push(new Paragraph({ pageBreakBefore: true, children: [] }));
+      result.push(createAttachLabelParagraph(text, settings));
+      hasNoteStarted = false;
+      noteJustEnded = false;
+      continue;
+    }
+
+    // 二级附件/附表标题：参照附件标题格式
+    if (marker === SUB_ATTACH_TITLE_PREFIX) {
       result.push(createParagraph({ type: 'title', content: text }, settings));
       hasBodyContent = true;
       continue;
@@ -1055,8 +1096,8 @@ function createAttachLabelParagraph(text: string, settings: AppSettings): Paragr
  *  返回 Paragraph 或 null（不匹配时由调用方回退到普通段落）
  */
 function createAttachmentNoteParagraph(line: string, settings: AppSettings): Paragraph | null {
-  const bodyFontObj = makeFontObj(settings.font.body, settings.font.bodyEnFont);
-  const bodySize = settings.font.bodySize * 2;
+  const noteFontObj = makeFontObj(settings.font.body, settings.font.bodyEnFont);
+  const noteSize = settings.font.bodySize * 2;
   const lineSpacing = lineSpacingToTwips(settings.paragraph.lineSpacing);
   const charSpacing = calcCharSpacing(settings);
   const charW = charWidthTwips(settings);
@@ -1073,9 +1114,26 @@ function createAttachmentNoteParagraph(line: string, settings: AppSettings): Par
       spacing: { before: 0, after: 0, line: lineSpacing, lineRule: LineRuleType.EXACT },
       indent: { firstLineChars: 200, firstLine: indentToTwips(2, settings.font.bodySize) },
       children: [
-        new TextRun({ text: prefix, font: bodyFontObj, size: bodySize, characterSpacing: charSpacing }),
-        new TextRun({ text: numPart, font: bodyFontObj, size: bodySize, characterSpacing: charSpacing }),
-        new TextRun({ text: textPart, font: bodyFontObj, size: bodySize, characterSpacing: charSpacing }),
+        new TextRun({ text: prefix, font: noteFontObj, size: noteSize, characterSpacing: charSpacing }),
+        new TextRun({ text: numPart, font: noteFontObj, size: noteSize, characterSpacing: charSpacing }),
+        new TextRun({ text: textPart, font: noteFontObj, size: noteSize, characterSpacing: charSpacing }),
+      ],
+    });
+  }
+
+  // 检测是否是 "附件：xxx" 或 "附表：xxx" 格式（无编号说明行）
+  const plainAttachPrefixMatch = line.match(/^((?:附件|附表)[：:]\s*)(.+)/);
+  if (plainAttachPrefixMatch) {
+    const prefix = plainAttachPrefixMatch[1];
+    const textPart = plainAttachPrefixMatch[2];
+
+    return new Paragraph({
+      alignment: AlignmentType.JUSTIFIED,
+      spacing: { before: 0, after: 0, line: lineSpacing, lineRule: LineRuleType.EXACT },
+      indent: { firstLineChars: 200, firstLine: indentToTwips(2, settings.font.bodySize) },
+      children: [
+        new TextRun({ text: prefix, font: noteFontObj, size: noteSize, characterSpacing: charSpacing }),
+        new TextRun({ text: textPart, font: noteFontObj, size: noteSize, characterSpacing: charSpacing }),
       ],
     });
   }
@@ -1094,8 +1152,8 @@ function createAttachmentNoteParagraph(line: string, settings: AppSettings): Par
       spacing: { before: 0, after: 0, line: lineSpacing, lineRule: LineRuleType.EXACT },
       indent: { left: leftIndent },
       children: [
-        new TextRun({ text: numPart, font: bodyFontObj, size: bodySize, characterSpacing: charSpacing }),
-        new TextRun({ text: textPart, font: bodyFontObj, size: bodySize, characterSpacing: charSpacing }),
+        new TextRun({ text: numPart, font: noteFontObj, size: noteSize, characterSpacing: charSpacing }),
+        new TextRun({ text: textPart, font: noteFontObj, size: noteSize, characterSpacing: charSpacing }),
       ],
     });
   }
